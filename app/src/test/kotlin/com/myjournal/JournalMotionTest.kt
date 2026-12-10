@@ -1,9 +1,5 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-
 package com.myjournal
 
-import androidx.compose.animation.core.TargetBasedAnimation
-import androidx.compose.animation.core.VectorConverter
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -46,16 +42,21 @@ class JournalMotionTest {
         assertEquals(PageMovement.BACK, edit.movementTo(read))
     }
 
-    @Test fun fullPageSpringsSettleAboutOneQuarterLater() {
-        val motion = JournalMotionScheme
-        for (original in listOf(motion.defaultEffectsSpec<Float>(), motion.fastEffectsSpec<Float>(),
-            motion.defaultSpatialSpec<Float>(), motion.fastSpatialSpec<Float>())) {
-            val before = TargetBasedAnimation(original, Float.VectorConverter, 0f, 1f)
-            val after = TargetBasedAnimation(original.forPageTransition(), Float.VectorConverter, 0f, 1f)
-            val scale = after.durationNanos.toDouble() / before.durationNanos
-            assertTrue("expected slower settling, but scale was $scale", scale in 1.20..1.29)
-            assertEquals(0f, after.getValueFromNanos(0), 0f)
-            assertEquals(1f, after.getValueFromNanos(after.durationNanos), 0f)
-        }
+    @Test fun newTimelineKeepsMovementAndVisibleOverlapThroughTheMiddle() {
+        assertEquals(390, JournalPageTiming.milliseconds(PageMovement.FORWARD))
+        assertEquals(390, JournalPageTiming.milliseconds(PageMovement.UP))
+        assertEquals(315, JournalPageTiming.milliseconds(PageMovement.BACK))
+        assertEquals(315, JournalPageTiming.milliseconds(PageMovement.DOWN))
+        val travel = JournalPageTiming.travel
+        val outgoing = JournalPageTiming.outgoingFade
+        assertTrue(travel.transform(0.25f) in 0.13f..0.22f)
+        assertTrue(travel.transform(0.5f) in 0.47f..0.56f)
+        assertTrue(travel.transform(0.75f) in 0.79f..0.88f)
+        assertTrue(1f - outgoing.transform(0.5f) > 0.6f)
+        assertTrue(1f - outgoing.transform(0.75f) > 0.17f)
+        assertEquals(0f, travel.transform(0f), 0f)
+        assertEquals(1f, travel.transform(1f), 0f)
+        assertEquals(0f, outgoing.transform(0f), 0f)
+        assertEquals(1f, outgoing.transform(1f), 0f)
     }
 }

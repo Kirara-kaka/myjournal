@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -23,8 +22,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -61,15 +60,17 @@ internal enum class PageMovement { FORWARD, BACK, UP, DOWN }
 
 internal val JournalMotionScheme = MotionScheme.standard()
 
-internal const val PageSpringTimeScale = 1.24f
+// Page choreography uses a defined timeline. Component feedback keeps its native springs.
+internal object JournalPageTiming {
+    val travel = CubicBezierEasing(0.34f, 0.06f, 0.62f, 0.92f)
+    // The outgoing page starts fading once the incoming page is visibly in motion.
+    val outgoingFade = Easing { p -> travel.transform(((p - 0.16f) / 0.84f).coerceIn(0f, 1f)) }
 
-// Lower stiffness to stretch the trajectory while keeping Material damping and travel.
-internal fun <T> FiniteAnimationSpec<T>.forPageTransition(): FiniteAnimationSpec<T> =
-    if (this is SpringSpec<T>) spring(
-        dampingRatio = dampingRatio,
-        stiffness = stiffness / (PageSpringTimeScale * PageSpringTimeScale),
-        visibilityThreshold = visibilityThreshold,
-    ) else this
+    fun milliseconds(move: PageMovement) = when (move) {
+        PageMovement.FORWARD, PageMovement.UP -> 390
+        PageMovement.BACK, PageMovement.DOWN -> 315
+    }
+}
 
 /** Only real app navigation is here; sheets/dialogs and IME keep their own handlers. */
 @Composable
@@ -89,15 +90,11 @@ internal fun JournalPageHost(
     var gesture by remember { mutableStateOf(false) }
     var rollback by remember { mutableStateOf<Job?>(null) }
     val motion = MaterialTheme.motionScheme
-    val enterSpatial = remember(motion) { motion.defaultSpatialSpec<IntOffset>().forPageTransition() }
-    val exitSpatial = remember(motion) { motion.fastSpatialSpec<IntOffset>().forPageTransition() }
-    val enterEffects = remember(motion) { motion.defaultEffectsSpec<Float>().forPageTransition() }
-    val exitEffects = remember(motion) { motion.fastEffectsSpec<Float>().forPageTransition() }
-    val titleMotion = remember(motion) { motion.defaultSpatialSpec<Rect>().forPageTransition() }
+    val rollbackEffects = remember(motion) { motion.fastEffectsSpec<Float>() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     val (horizontalIn, horizontalOut, verticalIn, verticalOut) = with(LocalDensity.current) {
-        listOf(20.dp.roundToPx(), 9.dp.roundToPx(), 18.dp.roundToPx(), 8.dp.roundToPx())
+        listOf(36.dp.roundToPx(), 14.dp.roundToPx(), 32.dp.roundToPx(), 8.dp.roundToPx())
     }
 
     LaunchedEffect(route, gesture) {
@@ -134,7 +131,7 @@ internal fun JournalPageHost(
                         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
                         if (scale > 0f && ValueAnimator.areAnimatorsEnabled()) {
                             val animation = TargetBasedAnimation(
-                                exitEffects, Float.VectorConverter, state.fraction, 0f,
+                                rollbackEffects, Float.VectorConverter, state.fraction, 0f,
                             )
                             val start = withFrameNanos { it }
                             do {
@@ -164,14 +161,16 @@ internal fun JournalPageHost(
                 val movement = initialState.movementTo(targetState)
                 val horizontal = (if (movement == PageMovement.BACK) -1 else 1) * (if (rtl) -1 else 1)
                 val vertical = if (movement == PageMovement.DOWN) -1 else 1
+                val duration = JournalPageTiming.milliseconds(movement)
+                val spatial = tween<IntOffset>(duration, easing = JournalPageTiming.travel)
                 val enter = (if (movement == PageMovement.UP || movement == PageMovement.DOWN)
-                    slideInVertically(enterSpatial) { vertical * verticalIn }
-                else slideInHorizontally(enterSpatial) { horizontal * horizontalIn }) +
-                    fadeIn(enterEffects)
+                    slideInVertically(spatial) { vertical * verticalIn }
+                else slideInHorizontally(spatial) { horizontal * horizontalIn }) +
+                    fadeIn(tween(duration, easing = JournalPageTiming.travel))
                 val exit = (if (movement == PageMovement.UP || movement == PageMovement.DOWN)
-                    slideOutVertically(exitSpatial) { -vertical * verticalOut }
-                else slideOutHorizontally(exitSpatial) { -horizontal * horizontalOut }) +
-                    fadeOut(exitEffects)
+                    slideOutVertically(spatial) { -vertical * verticalOut }
+                else slideOutHorizontally(spatial) { -horizontal * horizontalOut }) +
+                    fadeOut(tween(duration, easing = JournalPageTiming.outgoingFade))
                 (enter togetherWith exit).using(null)
             },
             contentKey = { it.stateKey },
@@ -188,13 +187,18 @@ internal fun JournalPageHost(
             )) {
                 val shareTitles = screen.page == JournalPage.HOME ||
                     (screen.page == JournalPage.READ && !screen.fromReview)
+                val titleDuration = JournalPageTiming.milliseconds(
+                    transition.currentState.movementTo(transition.targetState),
+                )
                 val destination: @Composable () -> Unit = {
                     content(screen, Modifier.fillMaxSize()) { entry ->
                         if (!shareTitles || entry.title.isBlank()) Modifier else with(sharedScope) {
                             Modifier.sharedBounds(
                                 sharedContentState = rememberSharedContentState("journal-title-${entry.id}"),
                                 animatedVisibilityScope = visibleScope,
-                                boundsTransform = { _, _ -> titleMotion },
+                                enter = fadeIn(tween(titleDuration, easing = JournalPageTiming.travel)),
+                                exit = fadeOut(tween(titleDuration, easing = JournalPageTiming.outgoingFade)),
+                                boundsTransform = { _, _ -> tween(titleDuration, easing = JournalPageTiming.travel) },
                             )
                         }
                     }
