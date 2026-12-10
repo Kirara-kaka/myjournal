@@ -1,0 +1,34 @@
+package com.myjournal
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import com.android.tools.screenshot.PreviewTest
+import java.time.LocalDate
+import java.time.YearMonth
+
+private val examples = listOf(
+    JournalEntry("a", LocalDate.of(2026, 12, 10), "晚课结束，去看雨", "教室外的雨很细，路灯底下看得最清楚。", linkedSetOf("日常", "校园"), 4),
+    JournalEntry("b", LocalDate.of(2026, 12, 9), "终于把那一章看完", "今天自己画了一遍图，总算接上了。", setOf("学习"), 3),
+    JournalEntry("c", LocalDate.of(2026, 12, 7), "书页里的冬天", "读到一句想抄下来，又忍住了。", linkedSetOf("阅读", "日常"), 2),
+    JournalEntry("d", LocalDate.of(2026, 11, 30), "十一月的最后一天", "时间过得比想象中快。", setOf("随想"), 1),
+)
+private val tags = examples.flatMap { it.tags }.toSet()
+
+@Composable private fun Frame(dark: Boolean, children: @Composable () -> Unit) {
+    JournalTheme(dark = dark) { Surface(Modifier.fillMaxSize()) { children() } }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 742, locale = "zh-rCN")
+@Composable fun HomeLightPhone() { Frame(false) { JournalHome(examples, tags, null) } }
+
+@PreviewTest @Preview(widthDp = 700, heightDp = 830, locale = "zh-rCN")
+@Composable fun HomeDarkWide() { Frame(true) { JournalHome(examples, tags, null) } }
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
+@Composable fun EditorLightPhone() { Frame(false) { JournalEditor(examples[0], tags) } }
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
+@Composable fun ReviewDarkPhone() { Frame(true) { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date) } }
