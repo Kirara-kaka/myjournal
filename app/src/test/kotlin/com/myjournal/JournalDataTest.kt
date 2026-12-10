@@ -59,4 +59,39 @@ class JournalDataTest {
         assertTrue(runCatching { JournalStore(file).read() }.isFailure)
         assertEquals("not a journal", file.readText())
     }
+    @Test fun reopensAppearanceAndKeepsSavedEntriesAndDraft() {
+        val file = work.newFolder().resolve("journal.json")
+        val saved = draft()
+        val unsaved = draft().copy(body = "未写完")
+        val appearance = JournalAppearance(JournalDisplayMode.DARK, "apricot", true)
+        val state = JournalState().saved(saved).withDraft(unsaved, null).copy(appearance = appearance)
+        JournalStore(file).write(state)
+        assertEquals(state, JournalStore(file).read())
+    }
+
+    @Test fun firstReleaseDynamicPreferenceSurvivesUpgrade() {
+        val file = work.newFolder().resolve("journal.json")
+        val legacy = """{"version":1,"entries":[],"tags":[],"edits":[],"newDraft":null,"dynamic":true}"""
+        file.writeText(legacy)
+        val state = JournalStore(file).read()
+        assertEquals(JournalAppearance(dynamic = true), state.appearance)
+        assertEquals(legacy, file.readText())
+    }
+
+    @Test fun wallpaperDoesNotLosePresetAndNeverAppliesWhenUnsupported() {
+        val enabled = JournalAppearance(JournalDisplayMode.LIGHT, "wisteria").copy(dynamic = true)
+        assertTrue(enabled.useWallpaper(true))
+        assertFalse(enabled.useWallpaper(false))
+        assertEquals("wisteria", enabled.copy(dynamic = false).presetId)
+        assertEquals(JournalAppearance(JournalDisplayMode.LIGHT, "gold"), enabled.choosePreset("gold"))
+        assertFalse(enabled.choosePreset("wisteria").dynamic)
+    }
+
+    @Test fun displayModeIgnoresSystemOnlyWhenExplicit() {
+        assertTrue(JournalDisplayMode.SYSTEM.isDark(true))
+        assertFalse(JournalDisplayMode.SYSTEM.isDark(false))
+        assertTrue(JournalDisplayMode.DARK.isDark(false))
+        assertFalse(JournalDisplayMode.LIGHT.isDark(true))
+        assertEquals(JournalDisplayMode.SYSTEM, JournalDisplayMode.fromKey("unknown"))
+    }
 }

@@ -32,3 +32,31 @@ private val tags = examples.flatMap { it.tags }.toSet()
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun ReviewDarkPhone() { Frame(true) { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date) } }
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
+@Composable fun SettingsLightPhone() {
+    Frame(false) { JournalSettings(JournalAppearance(), wallpaperSupported = true, canExport = true) }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun AppearanceLightPhone() {
+    val appearance = JournalAppearance(JournalDisplayMode.LIGHT, "apricot")
+    JournalTheme(dark = false, appearance = appearance) {
+        Surface(Modifier.fillMaxSize()) { JournalAppearanceScreen(appearance, false, true) }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 710, heightDp = 740, locale = "zh-rCN")
+@Composable fun AppearanceDarkWide() {
+    val appearance = JournalAppearance(JournalDisplayMode.DARK, "wisteria")
+    JournalTheme(dark = true, appearance = appearance) {
+        Surface(Modifier.fillMaxSize()) {
+            JournalAppearanceScreen(appearance.copy(dynamic = true), true, true)
+        }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 820, fontScale = 1.4f, locale = "zh-rCN")
+@Composable fun AppearanceLargeTextLegacy() {
+    Frame(false) { JournalAppearanceScreen(JournalAppearance(), false, false) }
+}
