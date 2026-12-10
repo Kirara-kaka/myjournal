@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -59,6 +61,16 @@ internal enum class PageMovement { FORWARD, BACK, UP, DOWN }
 
 internal val JournalMotionScheme = MotionScheme.standard()
 
+internal const val PageSpringTimeScale = 1.24f
+
+// Lower stiffness to stretch the trajectory while keeping Material damping and travel.
+internal fun <T> FiniteAnimationSpec<T>.forPageTransition(): FiniteAnimationSpec<T> =
+    if (this is SpringSpec<T>) spring(
+        dampingRatio = dampingRatio,
+        stiffness = stiffness / (PageSpringTimeScale * PageSpringTimeScale),
+        visibilityThreshold = visibilityThreshold,
+    ) else this
+
 /** Only real app navigation is here; sheets/dialogs and IME keep their own handlers. */
 @Composable
 internal fun JournalPageHost(
@@ -77,6 +89,11 @@ internal fun JournalPageHost(
     var gesture by remember { mutableStateOf(false) }
     var rollback by remember { mutableStateOf<Job?>(null) }
     val motion = MaterialTheme.motionScheme
+    val enterSpatial = remember(motion) { motion.defaultSpatialSpec<IntOffset>().forPageTransition() }
+    val exitSpatial = remember(motion) { motion.fastSpatialSpec<IntOffset>().forPageTransition() }
+    val enterEffects = remember(motion) { motion.defaultEffectsSpec<Float>().forPageTransition() }
+    val exitEffects = remember(motion) { motion.fastEffectsSpec<Float>().forPageTransition() }
+    val titleMotion = remember(motion) { motion.defaultSpatialSpec<Rect>().forPageTransition() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     val (horizontalIn, horizontalOut, verticalIn, verticalOut) = with(LocalDensity.current) {
@@ -117,7 +134,7 @@ internal fun JournalPageHost(
                         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
                         if (scale > 0f && ValueAnimator.areAnimatorsEnabled()) {
                             val animation = TargetBasedAnimation(
-                                motion.fastEffectsSpec(), Float.VectorConverter, state.fraction, 0f,
+                                exitEffects, Float.VectorConverter, state.fraction, 0f,
                             )
                             val start = withFrameNanos { it }
                             do {
@@ -148,13 +165,13 @@ internal fun JournalPageHost(
                 val horizontal = (if (movement == PageMovement.BACK) -1 else 1) * (if (rtl) -1 else 1)
                 val vertical = if (movement == PageMovement.DOWN) -1 else 1
                 val enter = (if (movement == PageMovement.UP || movement == PageMovement.DOWN)
-                    slideInVertically(motion.defaultSpatialSpec()) { vertical * verticalIn }
-                else slideInHorizontally(motion.defaultSpatialSpec()) { horizontal * horizontalIn }) +
-                    fadeIn(motion.defaultEffectsSpec())
+                    slideInVertically(enterSpatial) { vertical * verticalIn }
+                else slideInHorizontally(enterSpatial) { horizontal * horizontalIn }) +
+                    fadeIn(enterEffects)
                 val exit = (if (movement == PageMovement.UP || movement == PageMovement.DOWN)
-                    slideOutVertically(motion.fastSpatialSpec()) { -vertical * verticalOut }
-                else slideOutHorizontally(motion.fastSpatialSpec()) { -horizontal * horizontalOut }) +
-                    fadeOut(motion.fastEffectsSpec())
+                    slideOutVertically(exitSpatial) { -vertical * verticalOut }
+                else slideOutHorizontally(exitSpatial) { -horizontal * horizontalOut }) +
+                    fadeOut(exitEffects)
                 (enter togetherWith exit).using(null)
             },
             contentKey = { it.stateKey },
@@ -177,7 +194,7 @@ internal fun JournalPageHost(
                             Modifier.sharedBounds(
                                 sharedContentState = rememberSharedContentState("journal-title-${entry.id}"),
                                 animatedVisibilityScope = visibleScope,
-                                boundsTransform = { _, _ -> motion.defaultSpatialSpec() },
+                                boundsTransform = { _, _ -> titleMotion },
                             )
                         }
                     }
