@@ -43,8 +43,8 @@ class JournalMotionTest {
     }
 
     @Test fun newTimelineKeepsMovementAndVisibleOverlapThroughTheMiddle() {
-        assertEquals(330, JournalPageTiming.milliseconds(PageMovement.FORWARD))
-        assertEquals(330, JournalPageTiming.milliseconds(PageMovement.UP))
+        assertEquals(280, JournalPageTiming.milliseconds(PageMovement.FORWARD))
+        assertEquals(280, JournalPageTiming.milliseconds(PageMovement.UP))
         assertEquals(300, JournalPageTiming.milliseconds(PageMovement.BACK))
         assertEquals(300, JournalPageTiming.milliseconds(PageMovement.DOWN))
         val travel = JournalPageTiming.travel
