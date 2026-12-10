@@ -5,11 +5,14 @@
 )
 package com.myjournal
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -19,9 +22,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -32,12 +40,16 @@ import java.time.ZoneOffset
 @Composable
 fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?, modifier: Modifier = Modifier,
                 onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
-                onEntry: (JournalEntry) -> Unit = {}, onSettings: () -> Unit = {}) {
+                onEntry: (JournalEntry) -> Unit = {}, onSettings: () -> Unit = {},
+                sharedTitle: @Composable (JournalEntry) -> Modifier = { Modifier },
+                listState: LazyListState = rememberLazyListState()) {
+    val motion = MaterialTheme.motionScheme
     val shown = entries.filter { filter == null || filter in it.tags }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 86.dp),
             ) {
                 item {
@@ -61,12 +73,13 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 }
                 shown.groupBy { YearMonth.from(it.date) }.forEach { (month, group) ->
                     item(key = "month-$month") {
-                        Text("${month.year} 年 ${month.monthValue} 月", Modifier.padding(top = 18.dp, bottom = 8.dp),
+                        Text("${month.year} 年 ${month.monthValue} 月", Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec()).padding(top = 18.dp, bottom = 8.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
                     }
                     items(group.size, key = { group[it].id }) { i ->
-                        Box(Modifier.padding(bottom = if (i == group.lastIndex) 0.dp else ListItemDefaults.SegmentedGap)) {
-                            EntryRow(group[i], i, group.size) { onEntry(group[i]) }
+                        Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
+                            .padding(bottom = if (i == group.lastIndex) 0.dp else ListItemDefaults.SegmentedGap)) {
+                            EntryRow(group[i], i, group.size, sharedTitle(group[i])) { onEntry(group[i]) }
                         }
                     }
                 }
@@ -88,7 +101,7 @@ private fun JournalChip(label: String, selected: Boolean, click: () -> Unit) {
 }
 
 @Composable
-private fun EntryRow(e: JournalEntry, index: Int, count: Int, click: () -> Unit) {
+private fun EntryRow(e: JournalEntry, index: Int, count: Int, titleModifier: Modifier = Modifier, click: () -> Unit) {
     SegmentedListItem(
         onClick = click,
         shapes = ListItemDefaults.segmentedShapes(index, count),
@@ -108,7 +121,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, click: () -> Unit)
                     style = MaterialTheme.typography.labelSmall)
             }
         },
-    ) { Text(e.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    ) { Text(e.displayTitle, modifier = titleModifier, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -125,7 +138,7 @@ private fun Header(title: String, back: () -> Unit, action: @Composable RowScope
 
 @Composable
 fun JournalRead(entry: JournalEntry, draft: Boolean, modifier: Modifier = Modifier, onBack: () -> Unit = {},
-                onEdit: () -> Unit = {}, onDelete: () -> Unit = {}) {
+                onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, sharedTitle: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()) {
         Header("日记", onBack) {
@@ -141,7 +154,7 @@ fun JournalRead(entry: JournalEntry, draft: Boolean, modifier: Modifier = Modifi
             Text(entry.date.chineseDate(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             if (entry.tags.isNotEmpty()) Text(entry.tags.joinToString("  ") { "#$it" },
                 modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary)
-            if (entry.title.isNotBlank()) Text(entry.title, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall)
+            if (entry.title.isNotBlank()) Text(entry.title, Modifier.padding(top = 16.dp).then(sharedTitle), style = MaterialTheme.typography.headlineSmall)
             Text(entry.body, Modifier.padding(top = 12.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyLarge)
         }
     }
@@ -267,11 +280,14 @@ private fun TagSheet(all: Set<String>, selected: Set<String>, dismiss: () -> Uni
 fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: LocalDate, modifier: Modifier = Modifier,
                   onBack: () -> Unit = {}, onMonth: (YearMonth) -> Unit = {}, onSelect: (LocalDate) -> Unit = {},
                   onEntry: (JournalEntry) -> Unit = {}) {
+    val motion = MaterialTheme.motionScheme
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val (monthIn, monthOut) = with(LocalDensity.current) { 14.dp.roundToPx() to 10.dp.roundToPx() }
+    val marked = remember(entries) { entries.map { it.date }.toSet() }
     Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 584.dp).fillMaxWidth()) {
         Header("回顾", onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
-                val marked = entries.map { it.date }.toSet()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${month.year} 年 ${month.monthValue} 月", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     IconButton(onClick = { onMonth(month.minusMonths(1)) }, modifier = Modifier.semantics { contentDescription = "上个月" }) { Text("‹") }
@@ -284,24 +300,49 @@ fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: Local
                                 Text(d.toString(), style = MaterialTheme.typography.labelSmall)
                             } }
                         }
-                        val offset = month.atDay(1).dayOfWeek.value - 1
-                        val weeks = (offset + month.lengthOfMonth() + 6) / 7
-                        repeat(weeks) { week ->
-                            Row(Modifier.fillMaxWidth()) {
-                                repeat(7) { weekday ->
-                                    val day = 7 * week + weekday - offset + 1
-                                    Box(Modifier.weight(1f).heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
-                                        if (day in 1..month.lengthOfMonth()) {
-                                            val d = month.atDay(day)
-                                            val active = selected == d
-                                            IconButton(onClick = { onSelect(d) }, modifier = Modifier.sizeIn(minWidth = 42.dp, minHeight = 42.dp)
-                                                .background(if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, CircleShape)
-                                                .semantics { contentDescription = d.chineseDate() + if (d in marked) "，有日记" else "" }) {
-                                                val color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Text(day.toString(), color = color)
-                                                    if (d in marked) Box(Modifier.align(Alignment.BottomCenter).offset(y = 4.dp)
-                                                        .size(3.dp).background(color, CircleShape))
+                        AnimatedContent(
+                            targetState = month,
+                            label = "calendar month",
+                            transitionSpec = {
+                                val sign = (if (targetState > initialState) 1 else -1) * direction
+                                ((slideInHorizontally(motion.defaultSpatialSpec()) { sign * monthIn } +
+                                    fadeIn(motion.defaultEffectsSpec())) togetherWith
+                                    (slideOutHorizontally(motion.fastSpatialSpec()) { -sign * monthOut } +
+                                        fadeOut(motion.fastEffectsSpec()))).using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
+                            },
+                        ) { gridMonth ->
+                            Column(Modifier.fillMaxWidth()) {
+                                val offset = gridMonth.atDay(1).dayOfWeek.value - 1
+                                val weeks = (offset + gridMonth.lengthOfMonth() + 6) / 7
+                                repeat(weeks) { week ->
+                                    Row(Modifier.fillMaxWidth()) {
+                                        repeat(7) { weekday ->
+                                            val day = 7 * week + weekday - offset + 1
+                                            Box(Modifier.weight(1f).heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
+                                                if (day in 1..gridMonth.lengthOfMonth()) {
+                                                    val date = gridMonth.atDay(day)
+                                                    val active = selected == date
+                                                    val colors = MaterialTheme.colorScheme
+                                                    val fill by animateColorAsState(
+                                                        if (active) colors.primary else colors.primary.copy(alpha = 0f),
+                                                        motion.fastEffectsSpec(), label = "date fill")
+                                                    val ink by animateColorAsState(
+                                                        if (active) colors.onPrimary else colors.onSurface,
+                                                        motion.fastEffectsSpec(), label = "date ink")
+                                                    IconButton(
+                                                        onClick = { if (gridMonth == month) onSelect(date) },
+                                                        modifier = Modifier.sizeIn(minWidth = 42.dp, minHeight = 42.dp)
+                                                            .background(fill, CircleShape).semantics {
+                                                                this.selected = active
+                                                                contentDescription = date.chineseDate() + if (date in marked) "，有日记" else ""
+                                                            },
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Text(day.toString(), color = ink)
+                                                            if (date in marked) Box(Modifier.align(Alignment.BottomCenter).offset(y = 4.dp)
+                                                                .size(3.dp).background(ink, CircleShape))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -316,7 +357,8 @@ fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: Local
             val selectedEntries = entries.filter { it.date == selected }
             if (selectedEntries.isEmpty()) item { Text("这一天没有日记。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(selectedEntries.size, key = { selectedEntries[it].id }) { i ->
-                Box(Modifier.padding(bottom = ListItemDefaults.SegmentedGap)) {
+                Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
+                    .padding(bottom = ListItemDefaults.SegmentedGap)) {
                     EntryRow(selectedEntries[i], i, selectedEntries.size) { onEntry(selectedEntries[i]) }
                 }
             }
