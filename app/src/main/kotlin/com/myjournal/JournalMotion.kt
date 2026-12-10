@@ -67,8 +67,8 @@ internal object JournalPageTiming {
     val outgoingFade = Easing { p -> travel.transform(((p - 0.16f) / 0.84f).coerceIn(0f, 1f)) }
 
     fun milliseconds(move: PageMovement) = when (move) {
-        PageMovement.FORWARD, PageMovement.UP -> 390
-        PageMovement.BACK, PageMovement.DOWN -> 315
+        PageMovement.FORWARD, PageMovement.UP -> 330
+        PageMovement.BACK, PageMovement.DOWN -> 300
     }
 }
 
