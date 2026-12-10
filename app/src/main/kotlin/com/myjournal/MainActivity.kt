@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -32,35 +32,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val store = JournalStore(File(filesDir, "journal-v1.json"))
-        setContent { JournalRoot(store) }
+        setContent {
+            JournalRoot(store) { dark ->
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        }
     }
 }
 
 @Composable
 fun JournalTheme(
     dark: Boolean = isSystemInDarkTheme(),
-    dynamic: Boolean = false,
+    appearance: JournalAppearance = JournalAppearance(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colors = when {
-        dynamic && Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        dynamic && Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme(
-            primary = Color(0xffafd5b8), onPrimary = Color(0xff173824),
-            surface = Color(0xff161f19), onSurface = Color(0xffe1ebe2),
-            onSurfaceVariant = Color(0xffb5c5b8), surfaceContainer = Color(0xff24332a),
-            surfaceContainerHigh = Color(0xff2a3d30), secondaryContainer = Color(0xff365140),
-            onSecondaryContainer = Color(0xffdceee0),
-        )
-        else -> lightColorScheme(
-            primary = Color(0xff355a45), onPrimary = Color.White,
-            surface = Color(0xfff3f6ee), onSurface = Color(0xff1b2a20),
-            onSurfaceVariant = Color(0xff465a4c), surfaceContainer = Color(0xffe6eee2),
-            surfaceContainerHigh = Color(0xffdce8d9), secondaryContainer = Color(0xffd7ead8),
-            onSecondaryContainer = Color(0xff183925),
-        )
-    }
+    val colors = if (appearance.useWallpaper(Build.VERSION.SDK_INT >= 31)) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else presetFor(appearance.presetId).colors(dark)
     MaterialExpressiveTheme(colorScheme = colors, content = content)
 }
 
@@ -70,7 +62,7 @@ private object DiskWriter {
 }
 
 @Composable
-private fun JournalRoot(store: JournalStore) {
+private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val notices = remember { SnackbarHostState() }
@@ -84,7 +76,6 @@ private fun JournalRoot(store: JournalStore) {
     var month by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var requestDelete by remember { mutableStateOf(false) }
-    var themePanel by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
 
     LaunchedEffect(store) {
@@ -121,12 +112,16 @@ private fun JournalRoot(store: JournalStore) {
         when (view) {
             "editor" -> { composer = null; view = if (openId != null) "read" else returnView }
             "read" -> { openId = null; view = returnView }
-            "review" -> view = "home"
+            "review", "settings" -> view = "home"
+            "appearance" -> view = "settings"
         }
     }
     BackHandler(view != "home") { back() }
-    JournalTheme(dynamic = snapshot?.dynamic == true) {
-        Scaffold(snackbarHost = { SnackbarHost(notices) }) { padding ->
+    val appearance = snapshot?.appearance ?: JournalAppearance()
+    val dark = appearance.mode.isDark(isSystemInDarkTheme())
+    SideEffect { setSystemBarContrast(dark) }
+    JournalTheme(dark, appearance) {
+        Scaffold(containerColor = MaterialTheme.colorScheme.surface, snackbarHost = { SnackbarHost(notices) }) { padding ->
             val page = Modifier.fillMaxSize().padding(padding).imePadding()
             if (snapshot == null) {
                 Box(page.padding(20.dp)) { Text(if (readError) "无法读取日记。原数据未改动。" else "正在打开日记…") }
@@ -137,8 +132,18 @@ private fun JournalRoot(store: JournalStore) {
                         onFilter = { filter = it }, onReview = { view = "review" },
                         onWrite = { openId = null; returnView = "home"; composer = snapshot.newDraft ?: JournalEntry.draft(); view = "editor" },
                         onEntry = { openId = it.id; returnView = "home"; view = "read" },
+                        onSettings = { view = "settings" },
+                    )
+                    "settings" -> JournalSettings(
+                        appearance = appearance, wallpaperSupported = Build.VERSION.SDK_INT >= 31,
+                        canExport = snapshot.entries.isNotEmpty(), modifier = page, onBack = ::back,
+                        onAppearance = { view = "appearance" },
                         onExport = { exporter.launch("myjournal-${LocalDate.now()}.md") },
-                        onTheme = { themePanel = true },
+                    )
+                    "appearance" -> JournalAppearanceScreen(
+                        appearance = appearance, dark = dark, wallpaperSupported = Build.VERSION.SDK_INT >= 31,
+                        modifier = page, onBack = ::back,
+                        onChange = { persist((data ?: snapshot).copy(appearance = it)) },
                     )
                     "review" -> JournalReview(snapshot.orderedEntries(), month, selectedDate, page,
                         onBack = ::back, onMonth = { month = it; selectedDate = it.atDay(1) },
@@ -190,20 +195,6 @@ private fun JournalRoot(store: JournalStore) {
                                 persist((data ?: snapshot).deleted(original.id)); requestDelete = false; back()
                             }) { Text("删除") }
                         }, dismissButton = { TextButton(onClick = { requestDelete = false }) { Text("取消") } })
-                }
-                if (themePanel) {
-                    AlertDialog(onDismissRequest = { themePanel = false }, title = { Text("主题") },
-                        text = {
-                            Column {
-                                Text("明暗随系统")
-                                if (Build.VERSION.SDK_INT >= 31) {
-                                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("跟随系统配色", Modifier.padding(top = 10.dp))
-                                        Switch(checked = snapshot.dynamic, onCheckedChange = { persist((data ?: snapshot).copy(dynamic = it)) })
-                                    }
-                                } else Text("此设备使用固定配色。")
-                            }
-                        }, confirmButton = { TextButton(onClick = { themePanel = false }) { Text("完成") } })
                 }
             }
         }

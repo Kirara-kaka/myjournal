@@ -27,12 +27,35 @@ data class JournalEntry(
     }
 }
 
+enum class JournalDisplayMode(val key: String, val label: String) {
+    SYSTEM("system", "跟随系统"), LIGHT("light", "浅色"), DARK("dark", "深色");
+
+    fun isDark(systemDark: Boolean) = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+
+    companion object {
+        fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
+data class JournalAppearance(
+    val mode: JournalDisplayMode = JournalDisplayMode.SYSTEM,
+    val presetId: String = "moss",
+    val dynamic: Boolean = false,
+) {
+    fun useWallpaper(supported: Boolean) = dynamic && supported
+    fun choosePreset(id: String) = copy(presetId = id, dynamic = false)
+}
+
 data class JournalState(
     val entries: List<JournalEntry> = emptyList(),
     val tags: Set<String> = emptySet(),
     val newDraft: JournalEntry? = null,
     val edits: Map<String, JournalEntry> = emptyMap(),
-    val dynamic: Boolean = false,
+    val appearance: JournalAppearance = JournalAppearance(),
 ) {
     fun saved(e: JournalEntry): JournalState {
         require(!e.isBlank)
@@ -91,7 +114,11 @@ class JournalStore(private val file: File) {
             tags = doc.getJSONArray("tags").strings(),
             newDraft = doc.optJSONObject("newDraft")?.entry(),
             edits = edits,
-            dynamic = doc.optBoolean("dynamic"),
+            appearance = JournalAppearance(
+                mode = JournalDisplayMode.fromKey(doc.optString("displayMode")),
+                presetId = doc.optString("colorPreset", "moss"),
+                dynamic = doc.optBoolean("dynamic"),
+            ),
         )
     }
 
@@ -101,7 +128,9 @@ class JournalStore(private val file: File) {
             .put("tags", JSONArray(data.tags.toList()))
             .put("newDraft", data.newDraft?.encode() ?: JSONObject.NULL)
             .put("edits", JSONArray(data.edits.values.map { it.encode() }))
-            .put("dynamic", data.dynamic)
+            .put("dynamic", data.appearance.dynamic)
+            .put("displayMode", data.appearance.mode.key)
+            .put("colorPreset", data.appearance.presetId)
         val temp = File(file.absoluteFile.parentFile, file.name + ".tmp")
         FileOutputStream(temp).use { stream ->
             stream.write(doc.toString().toByteArray(Charsets.UTF_8))

@@ -1,0 +1,7 @@
+{
+  "name": "myjournal-palette-generator",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {"generate":"node --import ./compat.mjs generate.mjs"},
+  "dependencies": {"@material/material-color-utilities":"0.4.0"}
+}

@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,8 +32,7 @@ import java.time.ZoneOffset
 @Composable
 fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?, modifier: Modifier = Modifier,
                 onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
-                onEntry: (JournalEntry) -> Unit = {}, onExport: () -> Unit = {}, onTheme: () -> Unit = {}) {
-    var menu by remember { mutableStateOf(false) }
+                onEntry: (JournalEntry) -> Unit = {}, onSettings: () -> Unit = {}) {
     val shown = entries.filter { filter == null || filter in it.tags }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
@@ -44,15 +44,8 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                     Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("日记", Modifier.weight(1f), style = MaterialTheme.typography.headlineLargeEmphasized)
                         FilledTonalButton(onClick = onReview) { Text("回顾") }
-                        Box {
-                            IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "更多" }) {
-                                Text("⋮", style = MaterialTheme.typography.headlineSmall)
-                            }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("导出日记") }, onClick = { menu = false; onExport() },
-                                    enabled = entries.isNotEmpty())
-                                DropdownMenuItem(text = { Text("主题") }, onClick = { menu = false; onTheme() })
-                            }
+                        IconButton(onClick = onSettings) {
+                            Icon(painterResource(R.drawable.ic_settings), contentDescription = "设置")
                         }
                     }
                 }
