@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,20 +57,34 @@ internal data class JournalRoute(
     }
 }
 
-internal enum class PageMovement { FORWARD, BACK, UP, DOWN }
+internal enum class PageMovement(
+    val isReturn: Boolean,
+    val vertical: Boolean,
+    val incomingDp: Int,
+    val outgoingDp: Int,
+) {
+    FORWARD(false, false, 20, 9),
+    BACK(true, false, 36, 14),
+    UP(false, true, 18, 8),
+    DOWN(true, true, 32, 8),
+}
 
 internal val JournalMotionScheme = MotionScheme.standard()
 
-// Page choreography uses a defined timeline. Component feedback keeps its native springs.
+// Return keeps the 0.3.4 timeline; entries restore the springs used in 0.3.1.
 internal object JournalPageTiming {
+    const val returnMillis = 300
+    private const val entrySpringTimeScale = 1.24f
     val travel = CubicBezierEasing(0.34f, 0.06f, 0.62f, 0.92f)
     // The outgoing page starts fading once the incoming page is visibly in motion.
     val outgoingFade = Easing { p -> travel.transform(((p - 0.16f) / 0.84f).coerceIn(0f, 1f)) }
 
-    fun milliseconds(move: PageMovement) = when (move) {
-        PageMovement.FORWARD, PageMovement.UP -> 280
-        PageMovement.BACK, PageMovement.DOWN -> 300
-    }
+    fun <T> entrySpring(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+        if (spec is SpringSpec<T>) spring(
+            dampingRatio = spec.dampingRatio,
+            stiffness = spec.stiffness / (entrySpringTimeScale * entrySpringTimeScale),
+            visibilityThreshold = spec.visibilityThreshold,
+        ) else spec
 }
 
 /** Only real app navigation is here; sheets/dialogs and IME keep their own handlers. */
@@ -93,9 +108,12 @@ internal fun JournalPageHost(
     val rollbackEffects = remember(motion) { motion.fastEffectsSpec<Float>() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    val (horizontalIn, horizontalOut, verticalIn, verticalOut) = with(LocalDensity.current) {
-        listOf(36.dp.roundToPx(), 14.dp.roundToPx(), 32.dp.roundToPx(), 8.dp.roundToPx())
-    }
+    val density = LocalDensity.current
+    val newPageSpatial = remember(motion) { JournalPageTiming.entrySpring(motion.defaultSpatialSpec<IntOffset>()) }
+    val oldPageSpatial = remember(motion) { JournalPageTiming.entrySpring(motion.fastSpatialSpec<IntOffset>()) }
+    val newPageFade = remember(motion) { JournalPageTiming.entrySpring(motion.defaultEffectsSpec<Float>()) }
+    val oldPageFade = remember(motion) { JournalPageTiming.entrySpring(motion.fastEffectsSpec<Float>()) }
+    val entryTitleMotion = remember(motion) { JournalPageTiming.entrySpring(motion.defaultSpatialSpec<Rect>()) }
 
     LaunchedEffect(route, gesture) {
         if (!gesture && state.currentState != route) state.animateTo(route)
@@ -159,18 +177,20 @@ internal fun JournalPageHost(
             contentAlignment = androidx.compose.ui.Alignment.TopStart,
             transitionSpec = {
                 val movement = initialState.movementTo(targetState)
-                val horizontal = (if (movement == PageMovement.BACK) -1 else 1) * (if (rtl) -1 else 1)
-                val vertical = if (movement == PageMovement.DOWN) -1 else 1
-                val duration = JournalPageTiming.milliseconds(movement)
+                val sign = (if (movement.isReturn) -1 else 1) *
+                    (if (!movement.vertical && rtl) -1 else 1)
+                val incoming = with(density) { movement.incomingDp.dp.roundToPx() } * sign
+                val outgoing = with(density) { movement.outgoingDp.dp.roundToPx() } * -sign
+                val duration = JournalPageTiming.returnMillis
                 val spatial = tween<IntOffset>(duration, easing = JournalPageTiming.travel)
-                val enter = (if (movement == PageMovement.UP || movement == PageMovement.DOWN)
-                    slideInVertically(spatial) { vertical * verticalIn }
-                else slideInHorizontally(spatial) { horizontal * horizontalIn }) +
-                    fadeIn(tween(duration, easing = JournalPageTiming.travel))
-                val exit = (if (movement == PageMovement.UP || movement == PageMovement.DOWN)
-                    slideOutVertically(spatial) { -vertical * verticalOut }
-                else slideOutHorizontally(spatial) { -horizontal * horizontalOut }) +
-                    fadeOut(tween(duration, easing = JournalPageTiming.outgoingFade))
+                val enterMotion = if (movement.isReturn) spatial else newPageSpatial
+                val exitMotion = if (movement.isReturn) spatial else oldPageSpatial
+                val enterFade = if (movement.isReturn) tween(duration, easing = JournalPageTiming.travel) else newPageFade
+                val exitFade = if (movement.isReturn) tween(duration, easing = JournalPageTiming.outgoingFade) else oldPageFade
+                val enter = (if (movement.vertical) slideInVertically(enterMotion) { incoming }
+                    else slideInHorizontally(enterMotion) { incoming }) + fadeIn(enterFade)
+                val exit = (if (movement.vertical) slideOutVertically(exitMotion) { outgoing }
+                    else slideOutHorizontally(exitMotion) { outgoing }) + fadeOut(exitFade)
                 (enter togetherWith exit).using(null)
             },
             contentKey = { it.stateKey },
@@ -187,19 +207,27 @@ internal fun JournalPageHost(
             )) {
                 val shareTitles = screen.page == JournalPage.HOME ||
                     (screen.page == JournalPage.READ && !screen.fromReview)
-                val titleDuration = JournalPageTiming.milliseconds(
-                    transition.currentState.movementTo(transition.targetState),
-                )
+                val returningTitle = transition.currentState.movementTo(transition.targetState).isReturn
                 val destination: @Composable () -> Unit = {
                     content(screen, Modifier.fillMaxSize()) { entry ->
                         if (!shareTitles || entry.title.isBlank()) Modifier else with(sharedScope) {
-                            Modifier.sharedBounds(
-                                sharedContentState = rememberSharedContentState("journal-title-${entry.id}"),
-                                animatedVisibilityScope = visibleScope,
-                                enter = fadeIn(tween(titleDuration, easing = JournalPageTiming.travel)),
-                                exit = fadeOut(tween(titleDuration, easing = JournalPageTiming.outgoingFade)),
-                                boundsTransform = { _, _ -> tween(titleDuration, easing = JournalPageTiming.travel) },
-                            )
+                            val sharedTitle = rememberSharedContentState("journal-title-${entry.id}")
+                            if (returningTitle) {
+                                val duration = JournalPageTiming.returnMillis
+                                Modifier.sharedBounds(
+                                    sharedContentState = sharedTitle,
+                                    animatedVisibilityScope = visibleScope,
+                                    enter = fadeIn(tween(duration, easing = JournalPageTiming.travel)),
+                                    exit = fadeOut(tween(duration, easing = JournalPageTiming.outgoingFade)),
+                                    boundsTransform = { _, _ -> tween(duration, easing = JournalPageTiming.travel) },
+                                )
+                            } else {
+                                Modifier.sharedBounds(
+                                    sharedContentState = sharedTitle,
+                                    animatedVisibilityScope = visibleScope,
+                                    boundsTransform = { _, _ -> entryTitleMotion },
+                                )
+                            }
                         }
                     }
                 }

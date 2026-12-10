@@ -1,5 +1,9 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.myjournal
 
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,11 +46,29 @@ class JournalMotionTest {
         assertEquals(PageMovement.BACK, edit.movementTo(read))
     }
 
-    @Test fun newTimelineKeepsMovementAndVisibleOverlapThroughTheMiddle() {
-        assertEquals(280, JournalPageTiming.milliseconds(PageMovement.FORWARD))
-        assertEquals(280, JournalPageTiming.milliseconds(PageMovement.UP))
-        assertEquals(300, JournalPageTiming.milliseconds(PageMovement.BACK))
-        assertEquals(300, JournalPageTiming.milliseconds(PageMovement.DOWN))
+    @Test fun entriesRestoreLegacyDistancesWithoutChangingReturnDistances() {
+        assertFalse(PageMovement.FORWARD.isReturn)
+        assertFalse(PageMovement.UP.isReturn)
+        assertTrue(PageMovement.BACK.isReturn)
+        assertTrue(PageMovement.DOWN.isReturn)
+        assertEquals(listOf(20, 9, 18, 8), listOf(PageMovement.FORWARD.incomingDp,
+            PageMovement.FORWARD.outgoingDp, PageMovement.UP.incomingDp, PageMovement.UP.outgoingDp))
+        assertEquals(listOf(36, 14, 32, 8), listOf(PageMovement.BACK.incomingDp,
+            PageMovement.BACK.outgoingDp, PageMovement.DOWN.incomingDp, PageMovement.DOWN.outgoingDp))
+    }
+
+    @Test fun entryRestoresThe031SpringScale() {
+        val motion = JournalMotionScheme
+        for (spec in listOf(motion.defaultEffectsSpec<Float>(), motion.fastEffectsSpec<Float>(),
+            motion.defaultSpatialSpec<Float>(), motion.fastSpatialSpec<Float>())) {
+            val before = TargetBasedAnimation(spec, Float.VectorConverter, 0f, 1f)
+            val after = TargetBasedAnimation(JournalPageTiming.entrySpring(spec), Float.VectorConverter, 0f, 1f)
+            assertTrue(after.durationNanos.toDouble() / before.durationNanos in 1.20..1.29)
+        }
+    }
+
+    @Test fun returnKeepsThe034TimingAndFadeOverlap() {
+        assertEquals(300, JournalPageTiming.returnMillis)
         val travel = JournalPageTiming.travel
         val outgoing = JournalPageTiming.outgoingFade
         assertTrue(travel.transform(0.25f) in 0.13f..0.22f)
