@@ -1,10 +1,15 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.myjournal
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -126,3 +131,37 @@ private val layoutEntries = listOf(
         Surface(Modifier.fillMaxSize()) { JournalAppearanceScreen(appearance, false, true) }
     }
 }
+
+// Layoutlib previews the shared panel body and its layout, not the native dialog window or animation.
+@Composable
+private fun ColorStylePanelFixture(dark: Boolean, style: JournalColorStyle) {
+    val appearance = JournalAppearance(JournalDisplayMode.SYSTEM, "apricot", colorStyle = style)
+    JournalTheme(dark = dark, appearance = appearance) {
+        Surface(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                JournalAppearanceScreen(appearance, dark, true)
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .42f)))
+                Surface(
+                    Modifier.padding(top = 24.dp).widthIn(max = BottomSheetDefaults.SheetMaxWidth).fillMaxWidth(),
+                    shape = BottomSheetDefaults.ExpandedShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BottomSheetDefaults.DragHandle()
+                        JournalColorStyleSheetContent(style, onSelect = {})
+                    }
+                }
+            }
+        }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun ColorStyleSheetLightPhone() = ColorStylePanelFixture(false, JournalColorStyle.TONAL_SPOT)
+
+@PreviewTest @Preview(widthDp = 710, heightDp = 740, locale = "zh-rCN")
+@Composable fun ColorStyleSheetDarkWide() = ColorStylePanelFixture(true, JournalColorStyle.EXPRESSIVE)
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 560, fontScale = 1.6f, locale = "zh-rCN")
+@Composable fun ColorStyleSheetNarrowLargeText() = ColorStylePanelFixture(false, JournalColorStyle.RAINBOW)

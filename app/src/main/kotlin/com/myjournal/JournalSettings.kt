@@ -17,9 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -28,8 +28,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 internal fun presetFor(id: String) = journalPresets.firstOrNull { it.id == id } ?: journalPresets.first()
 
@@ -151,37 +152,44 @@ private fun ColorStylePicker(
 ) {
     var open by remember(enabled) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { if (enabled) open = it }) {
-        TextField(
-            value = selected.label,
-            onValueChange = {},
-            enabled = enabled,
-            readOnly = true,
-            singleLine = true,
-            label = { Text("配色算法") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
-            shape = MaterialTheme.shapes.large,
-            colors = ExposedDropdownMenuDefaults.textFieldColors(
-                focusedContainerColor = colors.surfaceContainerHigh,
-                unfocusedContainerColor = colors.surfaceContainerHigh,
-                disabledContainerColor = colors.surfaceContainer,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-            ),
-        )
-        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            JournalColorStyle.entries.forEach { style ->
-                val checked = selected == style
-                DropdownMenuItem(
-                    text = { Text(style.label) },
-                    onClick = { open = false; onSelect(style) },
-                    modifier = Modifier.semantics { this.selected = checked },
-                    trailingIcon = if (checked) {
-                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
-                    } else null,
-                )
+    ListItem(
+        onClick = { open = true },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { role = Role.Button },
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
+        colors = ListItemDefaults.colors(
+            containerColor = colors.surfaceContainerHigh,
+            disabledContainerColor = colors.surfaceContainer,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+        trailingContent = { Icon(painterResource(R.drawable.ic_forward), null, Modifier.rotate(90f)) },
+    ) {
+        Column {
+            Text("配色算法", style = MaterialTheme.typography.bodySmall,
+                color = if (enabled) colors.onSurfaceVariant else LocalContentColor.current)
+            Text(selected.label, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+
+    if (open && enabled) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
+        var closing by remember { mutableStateOf(false) }
+        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheet,
+            containerColor = colors.surfaceContainer, contentColor = colors.onSurface) {
+            JournalColorStyleSheetContent(selected) { style ->
+                if (!closing) {
+                    closing = true
+                    if (style != selected) onSelect(style)
+                    scope.launch {
+                        try {
+                            sheet.hide()
+                        } finally {
+                            if (!sheet.isVisible) open = false
+                            else closing = false
+                        }
+                    }
+                }
             }
         }
     }
@@ -189,6 +197,66 @@ private fun ColorStylePicker(
         hint, Modifier.padding(start = 12.dp, top = 4.dp),
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
     )
+}
+
+internal val JournalColorStyle.description: String
+    get() = when (this) {
+        JournalColorStyle.TONAL_SPOT -> "柔和均衡"
+        JournalColorStyle.NEUTRAL -> "简约低饱和度"
+        JournalColorStyle.VIBRANT -> "鲜艳饱满"
+        JournalColorStyle.EXPRESSIVE -> "大胆的色相搭配"
+        JournalColorStyle.FIDELITY -> "保留种子色特征"
+        JournalColorStyle.CONTENT -> "协调的种子色搭配"
+        JournalColorStyle.RAINBOW -> "多彩搭配与中性背景"
+        JournalColorStyle.FRUIT_SALAD -> "活泼的色相碰撞"
+    }
+
+@Composable
+internal fun JournalColorStyleSheetContent(
+    selected: JournalColorStyle,
+    onSelect: (JournalColorStyle) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp)) {
+        Text(
+            "配色算法", Modifier.padding(start = 2.dp, bottom = 12.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .selectableGroup().padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            JournalColorStyle.entries.forEachIndexed { index, style ->
+                val checked = selected == style
+                val outer = 20.dp
+                val inner = 12.dp
+                val top = if (index == 0) outer else inner
+                val bottom = if (index == JournalColorStyle.entries.lastIndex) outer else inner
+                SegmentedListItem(
+                    selected = checked,
+                    onClick = { onSelect(style) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics { role = Role.RadioButton },
+                    shapes = ListItemDefaults.segmentedShapes(index, JournalColorStyle.entries.size)
+                        .copy(selectedShape = RoundedCornerShape(top, top, bottom, bottom)),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface,
+                        supportingContentColor = colors.onSurfaceVariant,
+                        selectedContainerColor = colors.primaryContainer,
+                        selectedContentColor = colors.onPrimaryContainer,
+                        selectedSupportingContentColor = colors.onPrimaryContainer,
+                        selectedTrailingContentColor = colors.onPrimaryContainer,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    supportingContent = { Text(style.description, style = MaterialTheme.typography.bodySmall) },
+                    trailingContent = if (checked) {
+                        { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp)) }
+                    } else null,
+                ) { Text(style.label, style = MaterialTheme.typography.bodyLarge) }
+            }
+        }
+    }
 }
 
 @Composable
