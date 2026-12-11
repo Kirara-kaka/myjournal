@@ -56,6 +56,7 @@ data class JournalState(
     val newDraft: JournalEntry? = null,
     val edits: Map<String, JournalEntry> = emptyMap(),
     val appearance: JournalAppearance = JournalAppearance(),
+    val tagColors: Map<String, JournalTagColor> = emptyMap(),
 ) {
     fun saved(e: JournalEntry): JournalState {
         require(!e.isBlank)
@@ -73,11 +74,16 @@ data class JournalState(
 
     fun deleted(id: String) = copy(entries = entries.filterNot { it.id == id }, edits = edits - id)
 
-    fun replaceTag(from: String, to: String?): JournalState {
+    fun addTag(name: String, color: JournalTagColor?): JournalState =
+        copy(tags = tags + name, tagColors = if (color == null) tagColors - name else tagColors + (name to color))
+
+    fun replaceTag(from: String, to: String?, color: JournalTagColor? = tagColors[from]): JournalState {
+        if (from == to) return copy(tagColors = if (color == null) tagColors - from else tagColors + (from to color))
         fun change(e: JournalEntry): JournalEntry =
             if (from !in e.tags) e else e.copy(tags = (e.tags - from) + listOfNotNull(to))
         return copy(
             tags = (tags - from) + listOfNotNull(to),
+            tagColors = if (to != null && color != null) (tagColors - from) + (to to color) else tagColors - from,
             entries = entries.map(::change),
             newDraft = newDraft?.let(::change),
             edits = edits.mapValues { change(it.value) },
@@ -109,9 +115,14 @@ class JournalStore(private val file: File) {
         val doc = JSONObject(file.readText())
         check(doc.getInt("version") == 1) { "Unsupported data version" }
         val edits = doc.getJSONArray("edits").objects { it.entry() }.associateBy { it.id }
+        val tags = doc.getJSONArray("tags").strings()
+        val encodedColors = doc.optJSONObject("tagColors")
         return JournalState(
             entries = doc.getJSONArray("entries").objects { it.entry() },
-            tags = doc.getJSONArray("tags").strings(),
+            tags = tags,
+            tagColors = tags.mapNotNull { tag ->
+                JournalTagColor.fromKey(encodedColors?.optString(tag).orEmpty())?.let { tag to it }
+            }.toMap(),
             newDraft = doc.optJSONObject("newDraft")?.entry(),
             edits = edits,
             appearance = JournalAppearance(
@@ -126,6 +137,7 @@ class JournalStore(private val file: File) {
         val doc = JSONObject().put("version", 1)
             .put("entries", JSONArray(data.entries.map { it.encode() }))
             .put("tags", JSONArray(data.tags.toList()))
+            .put("tagColors", JSONObject(data.tagColors.filterKeys { it in data.tags }.mapValues { it.value.key }))
             .put("newDraft", data.newDraft?.encode() ?: JSONObject.NULL)
             .put("edits", JSONArray(data.edits.values.map { it.encode() }))
             .put("dynamic", data.appearance.dynamic)

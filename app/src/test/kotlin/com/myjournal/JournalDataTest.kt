@@ -94,4 +94,43 @@ class JournalDataTest {
         assertFalse(JournalDisplayMode.LIGHT.isDark(true))
         assertEquals(JournalDisplayMode.SYSTEM, JournalDisplayMode.fromKey("unknown"))
     }
+    @Test fun tagColorsRoundTripAndDoNotChangeMarkdown() {
+        val file = work.newFolder().resolve("journal.json")
+        val state = JournalState().saved(draft()).addTag("校园", JournalTagColor.BLUE)
+            .addTag("未使用", JournalTagColor.MAUVE)
+        JournalStore(file).write(state)
+        assertEquals(state, JournalStore(file).read())
+        assertEquals(buildMarkdown(state.entries), buildMarkdown(state.copy(tagColors = emptyMap()).entries))
+    }
+
+    @Test fun legacyAndUnknownTagColorsReadAsDefaults() {
+        val file = work.newFolder().resolve("journal.json")
+        val legacy = """{"version":1,"entries":[],"tags":["日常","校园"],"edits":[],"newDraft":null}"""
+        file.writeText(legacy)
+        assertEquals(setOf("日常", "校园"), JournalStore(file).read().tags)
+        assertTrue(JournalStore(file).read().tagColors.isEmpty())
+        file.writeText(legacy.dropLast(1) + ""","tagColors":{"日常":"future-color","校园":"blue","幽灵":"red"}}""")
+        assertEquals(mapOf("校园" to JournalTagColor.BLUE), JournalStore(file).read().tagColors)
+    }
+
+    @Test fun tagRenameAndColorChangesPreserveSavedEntriesAndBothDraftKinds() {
+        val entry = draft()
+        val newDraft = draft()
+        val edit = entry.copy(body = "修改稿")
+        val original = JournalState().saved(entry).withDraft(edit, entry).withDraft(newDraft, null)
+            .addTag("日常", JournalTagColor.GREEN)
+        val renamed = original.replaceTag("日常", "生活")
+        assertEquals(mapOf("生活" to JournalTagColor.GREEN), renamed.tagColors)
+        assertEquals(setOf("生活", "校园"), renamed.entries.single().tags)
+        assertEquals(setOf("生活", "校园"), renamed.newDraft?.tags)
+        assertEquals(setOf("生活", "校园"), renamed.edits[entry.id]?.tags)
+        val recolored = renamed.replaceTag("生活", "生活", JournalTagColor.PEACH)
+        assertEquals(renamed.entries, recolored.entries)
+        assertEquals(mapOf("生活" to JournalTagColor.PEACH), recolored.tagColors)
+        assertTrue(recolored.replaceTag("生活", "生活", null).tagColors.isEmpty())
+        val removed = recolored.replaceTag("生活", null)
+        assertEquals(setOf("校园"), removed.entries.single().tags)
+        assertEquals(entry.id, removed.entries.single().id)
+        assertTrue(removed.tagColors.isEmpty())
+    }
 }

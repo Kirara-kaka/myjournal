@@ -1,9 +1,16 @@
 package com.myjournal
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import java.time.LocalDate
@@ -16,22 +23,24 @@ private val examples = listOf(
     JournalEntry("d", LocalDate.of(2026, 11, 30), "十一月的最后一天", "时间过得比想象中快。", setOf("随想"), 1),
 )
 private val tags = examples.flatMap { it.tags }.toSet()
+private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to JournalTagColor.GREEN,
+    "校园" to JournalTagColor.BLUE, "阅读" to JournalTagColor.PEACH)
 
 @Composable private fun Frame(dark: Boolean, children: @Composable () -> Unit) {
     JournalTheme(dark = dark) { Surface(Modifier.fillMaxSize()) { children() } }
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 742, locale = "zh-rCN")
-@Composable fun HomeLightPhone() { Frame(false) { JournalHome(examples, tags, null) } }
+@Composable fun HomeLightPhone() { Frame(false) { JournalHome(examples, tags, null, tagColors = tagColors) } }
 
 @PreviewTest @Preview(widthDp = 700, heightDp = 830, locale = "zh-rCN")
-@Composable fun HomeDarkWide() { Frame(true) { JournalHome(examples, tags, null) } }
+@Composable fun HomeDarkWide() { Frame(true) { JournalHome(examples, tags, "学习", tagColors = tagColors) } }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
-@Composable fun EditorLightPhone() { Frame(false) { JournalEditor(examples[0], tags) } }
+@Composable fun EditorLightPhone() { Frame(false) { JournalEditor(examples[0], tags, tagColors = tagColors) } }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
-@Composable fun ReviewDarkPhone() { Frame(true) { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date) } }
+@Composable fun ReviewDarkPhone() { Frame(true) { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date, tagColors = tagColors) } }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun SettingsLightPhone() {
@@ -59,4 +68,25 @@ private val tags = examples.flatMap { it.tags }.toSet()
 @PreviewTest @Preview(widthDp = 320, heightDp = 820, fontScale = 1.4f, locale = "zh-rCN")
 @Composable fun AppearanceLargeTextLegacy() {
     Frame(false) { JournalAppearanceScreen(JournalAppearance(), false, false) }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
+@Composable fun TagsDarkPhone() {
+    val filtered = examples.take(3).map { it.copy(tags = setOf("学习") + (it.tags - "日常")) }
+    Frame(true) { JournalHome(filtered, tags, "学习", tagColors = tagColors) }
+}
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 600, fontScale = 1.4f, locale = "zh-rCN")
+@Composable fun TagEditorLightNarrow() { Frame(false) { TagEditorFixture() } }
+
+@PreviewTest @Preview(widthDp = 380, heightDp = 600, locale = "zh-rCN")
+@Composable fun TagEditorDarkPhone() { Frame(true) { TagEditorFixture() } }
+
+@Composable private fun TagEditorFixture() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.padding(18.dp)) { TagEditorForm("学习", tags, tagColors["学习"]) }
+        }
+    }
 }

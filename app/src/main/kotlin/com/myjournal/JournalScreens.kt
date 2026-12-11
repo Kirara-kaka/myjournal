@@ -7,6 +7,8 @@ package com.myjournal
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -42,7 +45,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
                 onEntry: (JournalEntry) -> Unit = {}, onSettings: () -> Unit = {},
                 sharedTitle: @Composable (JournalEntry) -> Modifier = { Modifier },
-                listState: LazyListState = rememberLazyListState()) {
+                listState: LazyListState = rememberLazyListState(), tagColors: Map<String, JournalTagColor> = emptyMap()) {
     val motion = MaterialTheme.motionScheme
     val shown = entries.filter { filter == null || filter in it.tags }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -64,7 +67,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 item {
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item { JournalChip("全部", filter == null) { onFilter(null) } }
-                        items(tags.sorted()) { tag -> JournalChip(tag, filter == tag) { onFilter(tag.takeUnless { filter == tag }) } }
+                        items(tags.sorted()) { tag -> JournalChip(tag, filter == tag, tagColors[tag]) { onFilter(tag.takeUnless { filter == tag }) } }
                     }
                 }
                 if (shown.isEmpty()) item {
@@ -79,7 +82,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                     items(group.size, key = { group[it].id }) { i ->
                         Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
                             .padding(bottom = if (i == group.lastIndex) 0.dp else ListItemDefaults.SegmentedGap)) {
-                            EntryRow(group[i], i, group.size, sharedTitle(group[i])) { onEntry(group[i]) }
+                            EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i])) { onEntry(group[i]) }
                         }
                     }
                 }
@@ -94,14 +97,45 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
 }
 
 @Composable
-private fun JournalChip(label: String, selected: Boolean, click: () -> Unit) {
-    FilterChip(selected = selected, onClick = click, label = { Text(label) }, border = null,
-        colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer))
+private fun JournalChip(label: String, selected: Boolean, tagColor: JournalTagColor? = null,
+                        showCheck: Boolean = true, click: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalJournalDark.current
+    val idle = tagColor?.tone(dark)
+    val active = tagColor?.tone(dark, selected = true)
+    FilterChip(selected = selected, onClick = click, label = {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }, modifier = Modifier.widthIn(max = 220.dp), border = null,
+        leadingIcon = if (selected && showCheck) ({ TagCheck(Modifier.size(16.dp)) }) else null,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = idle?.fill ?: colors.surfaceContainer,
+            labelColor = idle?.ink ?: colors.onSurfaceVariant,
+            selectedContainerColor = active?.fill ?: colors.secondaryContainer,
+            selectedLabelColor = active?.ink ?: colors.onSecondaryContainer,
+            selectedLeadingIconColor = active?.ink ?: colors.onSecondaryContainer,
+        ))
 }
 
 @Composable
-private fun EntryRow(e: JournalEntry, index: Int, count: Int, titleModifier: Modifier = Modifier, click: () -> Unit) {
+private fun TagCheck(modifier: Modifier = Modifier, ink: Color = LocalContentColor.current) {
+    Icon(painterResource(R.drawable.ic_check), contentDescription = null, modifier = modifier, tint = ink)
+}
+
+@Composable
+private fun TagBadge(label: String, tagColor: JournalTagColor?, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val tone = tagColor?.tone(LocalJournalDark.current)
+    Text(label,
+        modifier = modifier.widthIn(max = 220.dp)
+            .background(tone?.fill ?: colors.surfaceVariant, MaterialTheme.shapes.small)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        color = tone?.ink ?: colors.onSurfaceVariant, maxLines = 1,
+        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+}
+
+@Composable
+private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<String, JournalTagColor>,
+                     titleModifier: Modifier = Modifier, click: () -> Unit) {
     SegmentedListItem(
         onClick = click,
         shapes = ListItemDefaults.segmentedShapes(index, count),
@@ -116,9 +150,10 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, titleModifier: Mod
                 val abstract = if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
                 if (abstract.isNotBlank()) Text(abstract, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (e.tags.isNotEmpty()) Text(e.tags.joinToString("  ") { "#$it" }, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelSmall)
+                if (e.tags.isNotEmpty()) FlowRow(
+                    Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) { e.tags.forEach { TagBadge(it, tagColors[it]) } }
             }
         },
     ) { Text(e.displayTitle, modifier = titleModifier, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -138,7 +173,8 @@ private fun Header(title: String, back: () -> Unit, action: @Composable RowScope
 
 @Composable
 fun JournalRead(entry: JournalEntry, draft: Boolean, modifier: Modifier = Modifier, onBack: () -> Unit = {},
-                onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, sharedTitle: Modifier = Modifier) {
+                onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, sharedTitle: Modifier = Modifier,
+                tagColors: Map<String, JournalTagColor> = emptyMap()) {
     var menu by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()) {
         Header("日记", onBack) {
@@ -152,8 +188,10 @@ fun JournalRead(entry: JournalEntry, draft: Boolean, modifier: Modifier = Modifi
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text(entry.date.chineseDate(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            if (entry.tags.isNotEmpty()) Text(entry.tags.joinToString("  ") { "#$it" },
-                modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.primary)
+            if (entry.tags.isNotEmpty()) FlowRow(
+                Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) { entry.tags.forEach { TagBadge(it, tagColors[it]) } }
             if (entry.title.isNotBlank()) Text(entry.title, Modifier.padding(top = 16.dp).then(sharedTitle), style = MaterialTheme.typography.headlineSmall)
             Text(entry.body, Modifier.padding(top = 12.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyLarge)
         }
@@ -164,7 +202,9 @@ fun JournalRead(entry: JournalEntry, draft: Boolean, modifier: Modifier = Modifi
 fun JournalEditor(
     entry: JournalEntry, tagNames: Set<String>, modifier: Modifier = Modifier,
     onBack: () -> Unit = {}, onChange: (JournalEntry) -> Unit = {}, onSave: () -> Unit = {},
-    onNewTag: (String) -> Unit = {}, onReplaceTag: (String, String?) -> Unit = { _, _ -> },
+    onNewTag: (String, JournalTagColor?) -> Unit = { _, _ -> },
+    onReplaceTag: (String, String?, JournalTagColor?) -> Unit = { _, _, _ -> },
+    tagColors: Map<String, JournalTagColor> = emptyMap(),
 ) {
     var showTags by remember { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
@@ -175,7 +215,7 @@ fun JournalEditor(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             TextButton(onClick = { showDate = true }, contentPadding = PaddingValues(0.dp)) { Text(entry.date.chineseDate()) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                entry.tags.forEach { tag -> JournalChip("#$tag", true) { showTags = true } }
+                entry.tags.forEach { tag -> JournalChip(tag, false, tagColors[tag], showCheck = false) { showTags = true } }
                 JournalChip("＋ 标签", false) { showTags = true }
             }
             JournalField(entry.title, "标题（可选）", MaterialTheme.typography.headlineSmall,
@@ -204,7 +244,7 @@ fun JournalEditor(
             DatePicker(picker)
         }
     }
-    if (showTags) TagSheet(tagNames, entry.tags, { showTags = false }, onNewTag, onReplaceTag) {
+    if (showTags) TagSheet(tagNames, entry.tags, tagColors, { showTags = false }, onNewTag, onReplaceTag) {
         onChange(entry.copy(tags = it))
     }
 }
@@ -225,53 +265,106 @@ private fun JournalField(value: String, label: String, style: androidx.compose.u
 }
 
 @Composable
-private fun TagSheet(all: Set<String>, selected: Set<String>, dismiss: () -> Unit, create: (String) -> Unit,
-                     replace: (String, String?) -> Unit, choose: (Set<String>) -> Unit) {
+private fun TagSheet(all: Set<String>, selected: Set<String>, tagColors: Map<String, JournalTagColor>,
+                     dismiss: () -> Unit, create: (String, JournalTagColor?) -> Unit,
+                     replace: (String, String?, JournalTagColor?) -> Unit, choose: (Set<String>) -> Unit) {
     var manage by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var renameFrom by remember { mutableStateOf<String?>(null) }
-    var renameTo by remember { mutableStateOf("") }
+    // Empty name means a new tag; null means the user is on the chooser/manager.
+    var editing by remember { mutableStateOf<String?>(null) }
     var delete by remember { mutableStateOf<String?>(null) }
+    val before = editing
     ModalBottomSheet(onDismissRequest = dismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(18.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (manage) "管理标签" else "选择标签", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { manage = !manage }) { Text(if (manage) "返回选择" else "管理") }
-            }
-            if (!manage) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    all.sorted().forEach { name ->
-                        JournalChip(name, name in selected) { choose(if (name in selected) selected - name else selected + name) }
+        key(before) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(18.dp)) {
+                if (before != null) {
+                    TagEditorForm(before, all, tagColors[before], onCancel = { editing = null }) { name, color ->
+                        if (before.isEmpty()) create(name, color) else replace(before, name, color)
+                        editing = null
                     }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextField(name, { name = it }, Modifier.weight(1f), singleLine = true, label = { Text("新建标签") })
-                    TextButton(enabled = name.trim().isNotEmpty() && name.trim() !in all,
-                        onClick = { val tag = name.trim(); create(tag); choose(selected + tag); name = "" }) { Text("添加") }
-                }
-                TextButton(onClick = dismiss) { Text("完成") }
-            } else {
-                all.sorted().forEach { tag ->
+                } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(tag, Modifier.weight(1f))
-                        TextButton(onClick = { renameFrom = tag; renameTo = tag }) { Text("重命名") }
-                        TextButton(onClick = { delete = tag }) { Text("删除") }
+                        Text(if (manage) "管理标签" else "选择标签", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = { manage = !manage }) { Text(if (manage) "返回选择" else "管理") }
+                    }
+                    if (!manage) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            all.sorted().forEach { name ->
+                                JournalChip(name, name in selected, tagColors[name]) {
+                                    choose(if (name in selected) selected - name else selected + name)
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = { editing = "" }) { Text("＋ 新建标签") }
+                            TextButton(onClick = dismiss) { Text("完成") }
+                        }
+                    } else {
+                        all.sorted().forEach { tag ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) { TagBadge(tag, tagColors[tag]) }
+                                TextButton(onClick = { editing = tag }) { Text("编辑") }
+                                TextButton(onClick = { delete = tag }) { Text("删除") }
+                            }
+                        }
                     }
                 }
             }
-        }
-        renameFrom?.let { before ->
-            AlertDialog(onDismissRequest = { renameFrom = null }, title = { Text("重命名标签") },
-                text = { TextField(renameTo, { renameTo = it }, singleLine = true) },
-                confirmButton = { TextButton(enabled = renameTo.trim().isNotEmpty() && renameTo.trim() !in all,
-                    onClick = { replace(before, renameTo.trim()); renameFrom = null }) { Text("保存") } },
-                dismissButton = { TextButton(onClick = { renameFrom = null }) { Text("取消") } })
         }
         delete?.let { tag ->
             AlertDialog(onDismissRequest = { delete = null }, title = { Text("删除标签「$tag」？") },
                 text = { Text("仅移除标签，不删除日记。") },
-                confirmButton = { TextButton(onClick = { replace(tag, null); delete = null }) { Text("删除") } },
+                confirmButton = { TextButton(onClick = { replace(tag, null, null); delete = null }) { Text("删除") } },
                 dismissButton = { TextButton(onClick = { delete = null }) { Text("取消") } })
+        }
+    }
+}
+
+@Composable
+internal fun TagEditorForm(initialName: String, all: Set<String>, initialColor: JournalTagColor?,
+                           onCancel: () -> Unit = {}, onSave: (String, JournalTagColor?) -> Unit = { _, _ -> }) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var color by remember(initialColor) { mutableStateOf(initialColor) }
+    val normalized = name.trim()
+    val duplicate = normalized != initialName && normalized in all
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalJournalDark.current
+    Text(if (initialName.isEmpty()) "新建标签" else "编辑标签", style = MaterialTheme.typography.titleLarge)
+    TextField(name, { name = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
+        isError = duplicate, label = { Text("标签名称") },
+        supportingText = if (duplicate) ({ Text("已存在同名标签") }) else null)
+    Text("标签颜色", Modifier.padding(top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge)
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        (listOf<JournalTagColor?>(null) + JournalTagColor.entries).chunked(5).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                row.forEach { option ->
+                    val active = color == option
+                    val swatch = option?.accent(dark) ?: scheme.surfaceContainerHighest
+                    val nameLabel = option?.label ?: "默认"
+                    Surface(
+                        color = if (active) option?.tone(dark)?.fill ?: scheme.secondaryContainer else Color.Transparent,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                            .selectable(selected = active, role = Role.RadioButton, onClick = { color = option }),
+                    ) {
+                        Column(Modifier.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+                            Box(Modifier.size(24.dp).background(swatch, CircleShape), contentAlignment = Alignment.Center) {
+                                if (active) TagCheck(Modifier.size(15.dp),
+                                    if (option == null) scheme.onSurfaceVariant else highContrastInk(swatch))
+                            }
+                            Text(nameLabel, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onCancel) { Text("取消") }
+        Button(enabled = normalized.isNotEmpty() && !duplicate, onClick = { onSave(normalized, color) }) {
+            Text(if (initialName.isEmpty()) "添加标签" else "保存标签")
         }
     }
 }
@@ -279,7 +372,7 @@ private fun TagSheet(all: Set<String>, selected: Set<String>, dismiss: () -> Uni
 @Composable
 fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: LocalDate, modifier: Modifier = Modifier,
                   onBack: () -> Unit = {}, onMonth: (YearMonth) -> Unit = {}, onSelect: (LocalDate) -> Unit = {},
-                  onEntry: (JournalEntry) -> Unit = {}) {
+                  onEntry: (JournalEntry) -> Unit = {}, tagColors: Map<String, JournalTagColor> = emptyMap()) {
     val motion = MaterialTheme.motionScheme
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val (monthIn, monthOut) = with(LocalDensity.current) { 14.dp.roundToPx() to 10.dp.roundToPx() }
@@ -359,7 +452,7 @@ fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: Local
             items(selectedEntries.size, key = { selectedEntries[it].id }) { i ->
                 Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
                     .padding(bottom = ListItemDefaults.SegmentedGap)) {
-                    EntryRow(selectedEntries[i], i, selectedEntries.size) { onEntry(selectedEntries[i]) }
+                    EntryRow(selectedEntries[i], i, selectedEntries.size, tagColors) { onEntry(selectedEntries[i]) }
                 }
             }
         }

@@ -61,7 +61,9 @@ fun JournalTheme(
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else presetFor(appearance.presetId).colors(dark)
     }
-    MaterialExpressiveTheme(colorScheme = animatedJournalColors(colors), motionScheme = JournalMotionScheme, content = content)
+    CompositionLocalProvider(LocalJournalDark provides dark) {
+        MaterialExpressiveTheme(colorScheme = animatedJournalColors(colors), motionScheme = JournalMotionScheme, content = content)
+    }
 }
 
 private object DiskWriter {
@@ -159,6 +161,7 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
                                 onWrite = { composer = snapshot.newDraft ?: JournalEntry.draft(); route = JournalRoute(JournalPage.EDITOR) },
                                 onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id) },
                                 onSettings = { route = JournalRoute(JournalPage.SETTINGS) }, sharedTitle = sharedTitle, listState = homeList,
+                                tagColors = snapshot.tagColors,
                             )
                             JournalPage.SETTINGS -> JournalSettings(
                                 appearance = appearance, wallpaperSupported = Build.VERSION.SDK_INT >= 31,
@@ -173,11 +176,12 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
                             )
                             JournalPage.REVIEW -> JournalReview(presentedEntries, month, selectedDate, area,
                                 onBack = back, onMonth = { month = it; selectedDate = it.atDay(1) },
-                                onSelect = { selectedDate = it }, onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id, fromReview = true) })
+                                onSelect = { selectedDate = it }, onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id, fromReview = true) },
+                                tagColors = snapshot.tagColors)
                             JournalPage.READ -> (screenEntry ?: lastRead?.takeIf { it.id == screen.entryId })?.let { entry ->
                                 JournalRead(entry, snapshot.edits.containsKey(entry.id), area, back,
                                     onEdit = { composer = snapshot.edits[entry.id] ?: entry; route = screen.copy(page = JournalPage.EDITOR) },
-                                    onDelete = { requestDelete = true }, sharedTitle = sharedTitle(entry))
+                                    onDelete = { requestDelete = true }, sharedTitle = sharedTitle(entry), tagColors = snapshot.tagColors)
                             }
                             JournalPage.EDITOR -> composer?.let { entry ->
                                 fun update(e: JournalEntry) {
@@ -203,9 +207,14 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
                                             }
                                         }
                                     },
-                                    onNewTag = { tag -> persist((data ?: snapshot).copy(tags = (data ?: snapshot).tags + tag)) },
-                                    onReplaceTag = { from, to ->
-                                        val updated = (data ?: snapshot).replaceTag(from, to)
+                                    tagColors = snapshot.tagColors,
+                                    onNewTag = { tag, color ->
+                                        val changed = entry.copy(tags = entry.tags + tag)
+                                        composer = changed
+                                        persist((data ?: snapshot).addTag(tag, color).withDraft(changed, screenEntry))
+                                    },
+                                    onReplaceTag = { from, to, color ->
+                                        val updated = (data ?: snapshot).replaceTag(from, to, color)
                                         if (filter == from) filter = to
                                         val tags = if (from in entry.tags) (entry.tags - from) + listOfNotNull(to) else entry.tags
                                         val changed = entry.copy(tags = tags)
