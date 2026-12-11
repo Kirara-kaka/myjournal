@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +44,22 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 
+internal fun homeEntryContainer(colors: ColorScheme): Color =
+    lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.45f)
+
+internal fun homeEntryInk(fill: Color, preferred: Color, fallback: Color): Color {
+    val background = fill.luminance()
+    fun readable(ink: Color): Boolean {
+        val text = ink.luminance()
+        return (maxOf(background, text) + .05f) / (minOf(background, text) + .05f) >= 4.5f
+    }
+    return when {
+        readable(preferred) -> preferred
+        readable(fallback) -> fallback
+        else -> highContrastInk(fill)
+    }
+}
+
 @Composable
 fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?, modifier: Modifier = Modifier,
                 onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
@@ -49,6 +67,10 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 sharedTitle: @Composable (JournalEntry) -> Modifier = { Modifier },
                 listState: LazyListState = rememberLazyListState(), tagColors: Map<String, JournalTagColor> = emptyMap()) {
     val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    val cardFill = homeEntryContainer(colors)
+    val titleInk = homeEntryInk(cardFill, colors.onSurface, colors.onSurface)
+    val supportingInk = homeEntryInk(cardFill, colors.onSurfaceVariant, titleInk)
     val shown = entries.filter { filter == null || filter in it.tags }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
@@ -84,7 +106,10 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                     items(group.size, key = { group[it].id }) { i ->
                         Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
                             .padding(bottom = if (i == group.lastIndex) 0.dp else ListItemDefaults.SegmentedGap)) {
-                            EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i])) { onEntry(group[i]) }
+                            EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i]),
+                                containerColor = cardFill, contentColor = titleInk, supportingColor = supportingInk) {
+                                onEntry(group[i])
+                            }
                         }
                     }
                 }
@@ -138,7 +163,10 @@ private fun TagBadge(label: String, tagColor: JournalTagColor?, modifier: Modifi
 
 @Composable
 private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<String, JournalTagColor>,
-                     titleModifier: Modifier = Modifier, click: () -> Unit) {
+                     titleModifier: Modifier = Modifier,
+                     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                     contentColor: Color = Color.Unspecified,
+                     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant, click: () -> Unit) {
     val excerpt = remember(e.title, e.body) {
         if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
     }
@@ -150,7 +178,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
         onClick = click,
         shapes = ListItemDefaults.segmentedShapes(index, count),
         modifier = Modifier.fillMaxWidth(),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = ListItemDefaults.segmentedColors(containerColor = containerColor, contentColor = contentColor),
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -160,17 +188,17 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text("${e.date.dayOfMonth} 日", Modifier.padding(top = 2.dp),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium, color = supportingColor,
                     maxLines = 1, softWrap = false)
             }
             if (tagsInline) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Bottom) {
-                    EntryExcerpt(excerpt, Modifier.weight(1f))
+                    EntryExcerpt(excerpt, supportingColor, Modifier.weight(1f))
                     EntryTags(e.tags, tagColors, Modifier.widthIn(max = 144.dp))
                 }
             } else {
-                if (hasExcerpt) EntryExcerpt(excerpt)
+                if (hasExcerpt) EntryExcerpt(excerpt, supportingColor)
                 if (hasTags) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth())
             }
         }
@@ -178,9 +206,9 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
 }
 
 @Composable
-private fun EntryExcerpt(excerpt: String, modifier: Modifier = Modifier) {
+private fun EntryExcerpt(excerpt: String, color: Color, modifier: Modifier = Modifier) {
     Text(excerpt, modifier, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        style = MaterialTheme.typography.bodyMedium, color = color)
 }
 
 @Composable
