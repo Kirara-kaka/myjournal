@@ -90,8 +90,10 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 }
                 item {
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item { JournalChip("全部", filter == null) { onFilter(null) } }
-                        items(tags.sorted()) { tag -> JournalChip(tag, filter == tag, tagColors[tag]) { onFilter(tag.takeUnless { filter == tag }) } }
+                        item { HomeFilterChip("全部", filter == null, all = true) { onFilter(null) } }
+                        items(tags.sorted()) { tag ->
+                            HomeFilterChip(tag, filter == tag, tagColors[tag]) { onFilter(tag.takeUnless { filter == tag }) }
+                        }
                     }
                 }
                 if (shown.isEmpty()) item {
@@ -107,7 +109,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                         Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
                             .padding(bottom = if (i == group.lastIndex) 0.dp else ListItemDefaults.SegmentedGap)) {
                             EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i]),
-                                containerColor = cardFill, contentColor = titleInk, supportingColor = supportingInk) {
+                                containerColor = cardFill, contentColor = titleInk, supportingColor = supportingInk, textTags = true) {
                                 onEntry(group[i])
                             }
                         }
@@ -121,6 +123,33 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
             ) { Text("写一篇") }
         }
     }
+}
+
+@Composable
+private fun HomeFilterChip(
+    label: String, selected: Boolean, tagColor: JournalTagColor? = null,
+    all: Boolean = false, onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalJournalDark.current
+    val (idle, active) = homeFilterTones(colors, tagColor, dark, all)
+    FilterChip(
+        selected = selected, onClick = onClick,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        modifier = Modifier.widthIn(max = 220.dp), border = null,
+        leadingIcon = when {
+            selected -> ({ TagCheck(Modifier.size(16.dp), active.ink) })
+            tagColor != null -> ({
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(7.dp).background(readableTagInk(tagColor.accent(dark), idle.fill, 3f), CircleShape))
+                }
+            })
+            else -> null
+        },
+        colors = FilterChipDefaults.filterChipColors(containerColor = idle.fill, labelColor = idle.ink,
+            selectedContainerColor = active.fill, selectedLabelColor = active.ink,
+            selectedLeadingIconColor = active.ink),
+    )
 }
 
 @Composable
@@ -166,7 +195,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
                      titleModifier: Modifier = Modifier,
                      containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
                      contentColor: Color = Color.Unspecified,
-                     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant, click: () -> Unit) {
+                     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant, textTags: Boolean = false, click: () -> Unit) {
     val excerpt = remember(e.title, e.body) {
         if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
     }
@@ -195,11 +224,11 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Bottom) {
                     EntryExcerpt(excerpt, supportingColor, Modifier.weight(1f))
-                    EntryTags(e.tags, tagColors, Modifier.widthIn(max = 144.dp))
+                    EntryTags(e.tags, tagColors, Modifier.widthIn(max = 144.dp), textTags, containerColor, supportingColor)
                 }
             } else {
                 if (hasExcerpt) EntryExcerpt(excerpt, supportingColor)
-                if (hasTags) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth())
+                if (hasTags) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth(), textTags, containerColor, supportingColor)
             }
         }
     }
@@ -212,10 +241,23 @@ private fun EntryExcerpt(excerpt: String, color: Color, modifier: Modifier = Mod
 }
 
 @Composable
-private fun EntryTags(tags: Set<String>, tagColors: Map<String, JournalTagColor>, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+private fun EntryTags(
+    tags: Set<String>, tagColors: Map<String, JournalTagColor>, modifier: Modifier = Modifier,
+    textOnly: Boolean = false,
+    background: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    neutral: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(if (textOnly) 10.dp else 6.dp, Alignment.End),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        tags.forEach { TagBadge(it, tagColors[it]) }
+        if (textOnly) {
+            val dark = LocalJournalDark.current
+            tags.forEach { tag ->
+                val color = tagColors[tag]?.accent(dark)?.let { readableTagInk(it, background) } ?: neutral
+                Text(tag, Modifier.widthIn(max = 220.dp), color = color,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium))
+            }
+        } else tags.forEach { TagBadge(it, tagColors[it]) }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.myjournal
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -42,3 +43,25 @@ internal fun JournalTagColor.tone(dark: Boolean): TagTone {
 // The palette is a separate control and keeps its previous subtle selection backdrop.
 internal fun JournalTagColor.swatchBackdrop(dark: Boolean): Color =
     lerp(tagNeutral(dark), accent(dark), if (dark) 0.20f else 0.14f)
+
+
+internal data class HomeFilterTones(val idle: TagTone, val active: TagTone)
+
+internal fun homeFilterTones(colors: ColorScheme, tag: JournalTagColor?, dark: Boolean, all: Boolean): HomeFilterTones {
+    val idle = TagTone(colors.surfaceContainerHigh, colors.onSurface)
+    val active = if (all) TagTone(colors.secondaryContainer, colors.onSecondaryContainer)
+        else tag?.tone(dark) ?: TagTone(colors.primaryContainer, colors.onPrimaryContainer)
+    return HomeFilterTones(idle, active)
+}
+
+/** Keep the Catppuccin hue, moving toward contrasting ink only when needed. */
+internal fun readableTagInk(accent: Color, background: Color, minContrast: Float = 4.5f): Color {
+    val backdrop = background.luminance()
+    val limit = highContrastInk(background)
+    for (step in 0..20) {
+        val candidate = if (step == 0) accent else lerp(accent, limit, step / 20f)
+        val light = candidate.luminance()
+        if ((maxOf(backdrop, light) + .05f) / (minOf(backdrop, light) + .05f) >= minContrast) return candidate
+    }
+    return limit
+}
