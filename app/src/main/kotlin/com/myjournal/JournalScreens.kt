@@ -45,7 +45,7 @@ import java.time.YearMonth
 import java.time.ZoneOffset
 
 internal fun homeEntryContainer(colors: ColorScheme): Color =
-    lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.45f)
+    lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.25f)
 
 internal fun homeEntryInk(fill: Color, preferred: Color, fallback: Color): Color {
     val background = fill.luminance()

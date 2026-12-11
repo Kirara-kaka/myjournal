@@ -10,8 +10,8 @@ android {
         applicationId = "com.myjournal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.5.2"
+        versionCode = 15
+        versionName = "0.5.3"
     }
     buildFeatures { compose = true }
     experimentalProperties["android.experimental.enableScreenshotTest"] = true

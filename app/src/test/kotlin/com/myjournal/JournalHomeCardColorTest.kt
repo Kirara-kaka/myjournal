@@ -1,5 +1,7 @@
 package com.myjournal
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.*
@@ -27,10 +29,17 @@ class JournalHomeCardColorTest {
         assertEquals(146, checked)
     }
 
-    @Test fun accentTintDoesNotGetWeakenedWhenFidelityNeedsDarkerText() {
-        val colors = presetFor("moss").colors(false, JournalColorStyle.FIDELITY)
-        val fill = homeEntryContainer(colors)
-        assertEquals(colors.onSurface, homeEntryInk(fill, colors.onSurfaceVariant, colors.onSurface))
+    @Test fun supportingTextFallsBackWhenItsContrastIsTooLow() {
+        val fill = Color(0xffeeeeee)
+        assertEquals(Color.Black, homeEntryInk(fill, Color(0xff999999), Color.Black))
+    }
+
+    @Test fun wisteriaVibrantUsesTheSameQuarterTintInBothModes() {
+        for (dark in listOf(false, true)) {
+            val colors = presetFor("wisteria").colors(dark, JournalColorStyle.VIBRANT)
+            val expected = lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.25f)
+            assertEquals(expected, homeEntryContainer(colors))
+        }
     }
 
     @Test fun monochromeStaysNeutralAndThemedCardsChangeInBothModes() {
