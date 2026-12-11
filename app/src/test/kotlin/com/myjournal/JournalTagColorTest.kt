@@ -10,11 +10,10 @@ import kotlin.math.min
 class JournalTagColorTest {
     @Test fun everyPresetHasReadableTextAndCheckMarksInBothModes() {
         for (tag in JournalTagColor.entries) for (dark in listOf(false, true)) {
-            for (active in listOf(false, true)) {
-                val tone = tag.tone(dark, selected = active)
-                val ratio = contrast(tone.fill, tone.ink)
-                assertTrue("${tag.key}: dark=$dark selected=$active contrast=$ratio", ratio >= 4.5f)
-            }
+            val tone = tag.tone(dark)
+            val ratio = contrast(tone.fill, tone.ink)
+            assertTrue("${tag.key}: dark=$dark contrast=$ratio", ratio >= 4.5f)
+            if (dark) assertTrue(tone.fill == tag.accent(dark))
             val swatch = tag.accent(dark)
             assertTrue(contrast(swatch, highContrastInk(swatch)) >= 4.5f)
         }

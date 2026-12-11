@@ -30,16 +30,15 @@ internal data class TagTone(val fill: Color, val ink: Color)
 internal fun highContrastInk(fill: Color): Color =
     if (fill.luminance() > 0.179f) Color.Black else Color.White
 
-internal fun JournalTagColor.tone(dark: Boolean, selected: Boolean = false): TagTone {
+private fun tagNeutral(dark: Boolean) = Color(if (dark) 0xff242823 else 0xfff8f8f5)
+
+internal fun JournalTagColor.tone(dark: Boolean): TagTone {
     val accent = accent(dark)
-    // Fixed neutral blend endpoints keep the tag hue independent of wallpaper/theme colors.
-    val neutral = Color(if (dark) 0xff242823 else 0xfff8f8f5)
-    if (selected) {
-        val fill = if (dark) accent else lerp(accent, neutral, 0.56f)
-        return TagTone(fill, highContrastInk(fill))
-    }
-    return TagTone(
-        fill = lerp(neutral, accent, if (dark) 0.20f else 0.14f),
-        ink = if (dark) accent else lerp(accent, Color.Black, 0.43f),
-    )
+    // A tag has one pair of colors. Selecting it changes only the checkmark.
+    val fill = if (dark) accent else lerp(accent, tagNeutral(dark), 0.56f)
+    return TagTone(fill, highContrastInk(fill))
 }
+
+// The palette is a separate control and keeps its previous subtle selection backdrop.
+internal fun JournalTagColor.swatchBackdrop(dark: Boolean): Color =
+    lerp(tagNeutral(dark), accent(dark), if (dark) 0.20f else 0.14f)

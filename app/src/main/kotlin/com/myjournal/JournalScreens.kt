@@ -101,18 +101,19 @@ private fun JournalChip(label: String, selected: Boolean, tagColor: JournalTagCo
                         showCheck: Boolean = true, click: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalJournalDark.current
-    val idle = tagColor?.tone(dark)
-    val active = tagColor?.tone(dark, selected = true)
+    val tone = tagColor?.tone(dark)
+    val fill = tone?.fill ?: colors.surfaceContainer
+    val ink = tone?.ink ?: colors.onSurfaceVariant
     FilterChip(selected = selected, onClick = click, label = {
         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }, modifier = Modifier.widthIn(max = 220.dp), border = null,
         leadingIcon = if (selected && showCheck) ({ TagCheck(Modifier.size(16.dp)) }) else null,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = idle?.fill ?: colors.surfaceContainer,
-            labelColor = idle?.ink ?: colors.onSurfaceVariant,
-            selectedContainerColor = active?.fill ?: colors.secondaryContainer,
-            selectedLabelColor = active?.ink ?: colors.onSecondaryContainer,
-            selectedLeadingIconColor = active?.ink ?: colors.onSecondaryContainer,
+            containerColor = fill,
+            labelColor = ink,
+            selectedContainerColor = fill,
+            selectedLabelColor = ink,
+            selectedLeadingIconColor = ink,
         ))
 }
 
@@ -341,7 +342,7 @@ internal fun TagEditorForm(initialName: String, all: Set<String>, initialColor: 
                     val swatch = option?.accent(dark) ?: scheme.surfaceContainerHighest
                     val nameLabel = option?.label ?: "默认"
                     Surface(
-                        color = if (active) option?.tone(dark)?.fill ?: scheme.secondaryContainer else Color.Transparent,
+                        color = if (active) option?.swatchBackdrop(dark) ?: scheme.secondaryContainer else Color.Transparent,
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.weight(1f).heightIn(min = 52.dp)
                             .selectable(selected = active, role = Role.RadioButton, onClick = { color = option }),
