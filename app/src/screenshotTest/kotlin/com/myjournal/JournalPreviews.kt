@@ -90,3 +90,23 @@ private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to Jou
         }
     }
 }
+
+private val layoutEntries = listOf(
+    examples[0].copy(title = "散步", body = "", tags = setOf("日常")),
+    examples[1].copy(title = "一壶茶", body = "水开了，窗户上起了一层薄雾。", tags = emptySet()),
+    examples[2].copy(title = "今天发生了很多值得慢慢记下来的小事",
+        body = "下楼时还在飘雨。走了一段，街边的面包店刚打开灯，路过的人都放慢了一点。",
+        tags = linkedSetOf("日常", "阅读")),
+)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 690, locale = "zh-rCN")
+@Composable fun EntryLayoutDarkPhone() {
+    Frame(true) { JournalHome(layoutEntries, tags, null, tagColors = tagColors) }
+}
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 790, fontScale = 1.4f, locale = "zh-rCN")
+@Composable fun EntryLayoutLightLargeText() {
+    val withLongTags = layoutEntries.dropLast(1) + layoutEntries.last()
+        .copy(tags = linkedSetOf("日常", "阅读", "校园", "周末读完的东西和随手记下的想法"))
+    Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors) }
+}

@@ -33,8 +33,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -137,27 +139,56 @@ private fun TagBadge(label: String, tagColor: JournalTagColor?, modifier: Modifi
 @Composable
 private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<String, JournalTagColor>,
                      titleModifier: Modifier = Modifier, click: () -> Unit) {
+    val excerpt = remember(e.title, e.body) {
+        if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
+    }
+    val hasExcerpt = excerpt.isNotBlank()
+    val hasTags = e.tags.isNotEmpty()
+    val tagsInline = hasExcerpt && hasTags && LocalDensity.current.fontScale <= 1.25f &&
+        e.tags.size <= 2 && e.tags.all { it.length <= 8 }
     SegmentedListItem(
         onClick = click,
         shapes = ListItemDefaults.segmentedShapes(index, count),
         modifier = Modifier.fillMaxWidth(),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        trailingContent = {
-            Text("${e.date.dayOfMonth} 日", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        },
-        supportingContent = {
-            Column {
-                val abstract = if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
-                if (abstract.isNotBlank()) Text(abstract, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (e.tags.isNotEmpty()) FlowRow(
-                    Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) { e.tags.forEach { TagBadge(it, tagColors[it]) } }
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f)) {
+                    Text(e.displayTitle, modifier = titleModifier,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text("${e.date.dayOfMonth} 日", Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false)
             }
-        },
-    ) { Text(e.displayTitle, modifier = titleModifier, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (tagsInline) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Bottom) {
+                    EntryExcerpt(excerpt, Modifier.weight(1f))
+                    EntryTags(e.tags, tagColors, Modifier.widthIn(max = 144.dp))
+                }
+            } else {
+                if (hasExcerpt) EntryExcerpt(excerpt)
+                if (hasTags) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryExcerpt(excerpt: String, modifier: Modifier = Modifier) {
+    Text(excerpt, modifier, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun EntryTags(tags: Set<String>, tagColors: Map<String, JournalTagColor>, modifier: Modifier = Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        tags.forEach { TagBadge(it, tagColors[it]) }
+    }
 }
 
 @Composable
