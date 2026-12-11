@@ -13,12 +13,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -27,9 +28,16 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 
 internal fun presetFor(id: String) = journalPresets.firstOrNull { it.id == id } ?: journalPresets.first()
+
+internal fun JournalPreset.colors(dark: Boolean, style: JournalColorStyle): ColorScheme {
+    if (id == "mono" || style == JournalColorStyle.TONAL_SPOT) return colors(dark)
+    val pair = alternatePalettes.getValue(style).value.getValue(id)
+    return if (dark) pair.second else pair.first
+}
 
 @Composable
 internal fun JournalSettings(
@@ -103,8 +111,19 @@ internal fun JournalAppearanceScreen(
             Text(if (wallpaper) "使用系统配色" else presetFor(appearance.presetId).label,
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        Spacer(Modifier.height(6.dp))
-        PresetGrid(dark, if (wallpaper) null else presetFor(appearance.presetId).id) { onChange(appearance.choosePreset(it)) }
+        Spacer(Modifier.height(8.dp))
+        ColorStylePicker(
+            selected = appearance.colorStyle, enabled = !wallpaper,
+            hint = when {
+                wallpaper -> "关闭系统动态配色后可切换"
+                appearance.presetId == "mono" -> "黑白灰不受配色算法影响"
+                else -> null
+            },
+        ) { onChange(appearance.copy(colorStyle = it)) }
+        Spacer(Modifier.height(8.dp))
+        PresetGrid(dark, appearance.colorStyle, if (wallpaper) null else presetFor(appearance.presetId).id) {
+            onChange(appearance.choosePreset(it))
+        }
         Spacer(Modifier.height(14.dp))
         Row(
             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(colors.surfaceContainerHigh)
@@ -121,6 +140,55 @@ internal fun JournalAppearanceScreen(
             Checkbox(wallpaper, onCheckedChange = null, enabled = wallpaperSupported)
         }
     }
+}
+
+@Composable
+private fun ColorStylePicker(
+    selected: JournalColorStyle,
+    enabled: Boolean,
+    hint: String?,
+    onSelect: (JournalColorStyle) -> Unit,
+) {
+    var open by remember(enabled) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { if (enabled) open = it }) {
+        TextField(
+            value = selected.label,
+            onValueChange = {},
+            enabled = enabled,
+            readOnly = true,
+            singleLine = true,
+            label = { Text("配色算法") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled),
+            shape = MaterialTheme.shapes.large,
+            colors = ExposedDropdownMenuDefaults.textFieldColors(
+                focusedContainerColor = colors.surfaceContainerHigh,
+                unfocusedContainerColor = colors.surfaceContainerHigh,
+                disabledContainerColor = colors.surfaceContainer,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+            ),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            JournalColorStyle.entries.forEach { style ->
+                val checked = selected == style
+                DropdownMenuItem(
+                    text = { Text(style.label) },
+                    onClick = { open = false; onSelect(style) },
+                    modifier = Modifier.semantics { this.selected = checked },
+                    trailingIcon = if (checked) {
+                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+                    } else null,
+                )
+            }
+        }
+    }
+    if (hint != null) Text(
+        hint, Modifier.padding(start = 12.dp, top = 4.dp),
+        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -176,7 +244,7 @@ private fun AppearancePreview() {
 }
 
 @Composable
-private fun PresetGrid(dark: Boolean, selectedId: String?, onSelect: (String) -> Unit) {
+private fun PresetGrid(dark: Boolean, style: JournalColorStyle, selectedId: String?, onSelect: (String) -> Unit) {
     val scale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
         val columns = when {
@@ -189,7 +257,7 @@ private fun PresetGrid(dark: Boolean, selectedId: String?, onSelect: (String) ->
             journalPresets.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     row.forEach { preset ->
-                        PaletteOption(preset, dark, preset.id == selectedId, Modifier.weight(1f)) { onSelect(preset.id) }
+                        PaletteOption(preset, dark, style, preset.id == selectedId, Modifier.weight(1f)) { onSelect(preset.id) }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -199,9 +267,9 @@ private fun PresetGrid(dark: Boolean, selectedId: String?, onSelect: (String) ->
 }
 
 @Composable
-private fun PaletteOption(preset: JournalPreset, dark: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun PaletteOption(preset: JournalPreset, dark: Boolean, style: JournalColorStyle, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val scheme = preset.colors(dark)
+    val scheme = preset.colors(dark, style)
     val swatches = listOf(scheme.primary, scheme.secondaryContainer, scheme.tertiaryContainer, scheme.surfaceContainerHigh)
     Column(
         modifier.clip(RoundedCornerShape(14.dp)).selectable(selected, role = Role.RadioButton, onClick = onClick)

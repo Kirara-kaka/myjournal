@@ -63,7 +63,7 @@ class JournalDataTest {
         val file = work.newFolder().resolve("journal.json")
         val saved = draft()
         val unsaved = draft().copy(body = "未写完")
-        val appearance = JournalAppearance(JournalDisplayMode.DARK, "apricot", true)
+        val appearance = JournalAppearance(JournalDisplayMode.DARK, "apricot", true, JournalColorStyle.FIDELITY)
         val state = JournalState().saved(saved).withDraft(unsaved, null).copy(appearance = appearance)
         JournalStore(file).write(state)
         assertEquals(state, JournalStore(file).read())
@@ -85,6 +85,20 @@ class JournalDataTest {
         assertEquals("wisteria", enabled.copy(dynamic = false).presetId)
         assertEquals(JournalAppearance(JournalDisplayMode.LIGHT, "gold"), enabled.choosePreset("gold"))
         assertFalse(enabled.choosePreset("wisteria").dynamic)
+    }
+
+    @Test fun preservesStyleAroundWallpaperAndMono() {
+        val appearance = JournalAppearance(presetId = "wisteria", colorStyle = JournalColorStyle.EXPRESSIVE)
+        val wallpaper = appearance.copy(dynamic = true)
+        assertEquals(appearance, wallpaper.copy(dynamic = false))
+        assertEquals(appearance.copy(presetId = "mono"), wallpaper.choosePreset("mono"))
+        assertEquals(appearance, wallpaper.choosePreset("mono").choosePreset("wisteria"))
+    }
+
+    @Test fun unknownSavedStyleUsesTonalSpot() {
+        val file = work.newFolder().resolve("journal.json")
+        file.writeText("""{"version":1,"entries":[],"tags":[],"edits":[],"colorPreset":"mono","colorStyle":"future"}""")
+        assertEquals(JournalAppearance(presetId = "mono"), JournalStore(file).read().appearance)
     }
 
     @Test fun displayModeIgnoresSystemOnlyWhenExplicit() {

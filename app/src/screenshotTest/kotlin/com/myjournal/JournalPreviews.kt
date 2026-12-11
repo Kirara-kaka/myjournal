@@ -110,3 +110,19 @@ private val layoutEntries = listOf(
         .copy(tags = linkedSetOf("日常", "阅读", "校园", "周末读完的东西和随手记下的想法"))
     Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors) }
 }
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun AppearanceExpressiveDark() {
+    val appearance = JournalAppearance(JournalDisplayMode.DARK, "apricot", colorStyle = JournalColorStyle.EXPRESSIVE)
+    JournalTheme(dark = true, appearance = appearance) {
+        Surface(Modifier.fillMaxSize()) { JournalAppearanceScreen(appearance, true, true) }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun AppearanceMonochromeLight() {
+    val appearance = JournalAppearance(JournalDisplayMode.LIGHT, "mono", colorStyle = JournalColorStyle.VIBRANT)
+    JournalTheme(dark = false, appearance = appearance) {
+        Surface(Modifier.fillMaxSize()) { JournalAppearanceScreen(appearance, false, true) }
+    }
+}

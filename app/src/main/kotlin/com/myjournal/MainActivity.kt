@@ -59,7 +59,7 @@ fun JournalTheme(
     val colors = remember(context, configuration, dark, appearance) {
         if (appearance.useWallpaper(Build.VERSION.SDK_INT >= 31)) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        } else presetFor(appearance.presetId).colors(dark)
+        } else presetFor(appearance.presetId).colors(dark, appearance.colorStyle)
     }
     CompositionLocalProvider(LocalJournalDark provides dark) {
         MaterialExpressiveTheme(colorScheme = animatedJournalColors(colors), motionScheme = JournalMotionScheme, content = content)

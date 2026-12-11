@@ -41,10 +41,26 @@ enum class JournalDisplayMode(val key: String, val label: String) {
     }
 }
 
+enum class JournalColorStyle(val key: String, val label: String) {
+    TONAL_SPOT("tonal_spot", "Tonal Spot"),
+    NEUTRAL("neutral", "Neutral"),
+    VIBRANT("vibrant", "Vibrant"),
+    EXPRESSIVE("expressive", "Expressive"),
+    FIDELITY("fidelity", "Fidelity"),
+    CONTENT("content", "Content"),
+    RAINBOW("rainbow", "Rainbow"),
+    FRUIT_SALAD("fruit_salad", "Fruit Salad");
+
+    companion object {
+        fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: TONAL_SPOT
+    }
+}
+
 data class JournalAppearance(
     val mode: JournalDisplayMode = JournalDisplayMode.SYSTEM,
     val presetId: String = "moss",
     val dynamic: Boolean = false,
+    val colorStyle: JournalColorStyle = JournalColorStyle.TONAL_SPOT,
 ) {
     fun useWallpaper(supported: Boolean) = dynamic && supported
     fun choosePreset(id: String) = copy(presetId = id, dynamic = false)
@@ -129,6 +145,7 @@ class JournalStore(private val file: File) {
                 mode = JournalDisplayMode.fromKey(doc.optString("displayMode")),
                 presetId = doc.optString("colorPreset", "moss"),
                 dynamic = doc.optBoolean("dynamic"),
+                colorStyle = JournalColorStyle.fromKey(doc.optString("colorStyle")),
             ),
         )
     }
@@ -143,6 +160,7 @@ class JournalStore(private val file: File) {
             .put("dynamic", data.appearance.dynamic)
             .put("displayMode", data.appearance.mode.key)
             .put("colorPreset", data.appearance.presetId)
+            .put("colorStyle", data.appearance.colorStyle.key)
         val temp = File(file.absoluteFile.parentFile, file.name + ".tmp")
         FileOutputStream(temp).use { stream ->
             stream.write(doc.toString().toByteArray(Charsets.UTF_8))
