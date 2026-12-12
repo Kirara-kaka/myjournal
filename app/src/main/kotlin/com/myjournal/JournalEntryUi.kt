@@ -89,7 +89,8 @@ private fun EntryDateBadge(date: LocalDate, change: (() -> Unit)?) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(17.dp))
-            Text("${date.monthValue} 月 ${date.dayOfMonth} 日", maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text("${date.monthValue} 月 ${date.dayOfMonth} 日", Modifier.weight(1f, fill = false),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelMedium)
             if (change != null) Icon(painterResource(R.drawable.ic_down), null, Modifier.size(14.dp))
         }
