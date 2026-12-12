@@ -1,0 +1,91 @@
+name: MyJournal Android signing
+on:
+  workflow_dispatch:
+    inputs:
+      upload_signed_apk:
+        description: 'Make the signed test APK downloadable by readers of this public repository'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Kirara-kaka/myjournal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: fec38849a5429fe6203802bde3111d5bdee53388
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Test and assemble unsigned APK
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-release-${ github.run_attempt }
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Kirara-kaka/myjournal'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-release-${ github.run_attempt }
+          path: incoming
+      - name: Install signing tools
+        run: sdkmanager 'build-tools;36.0.0'
+      - name: Validate and align unsigned APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=incoming/app-release-unsigned.apk
+          package=$("$tools/aapt" dump badging "$apk" | sed -n '1p')
+          [[ "$package" == "package: name='com.myjournal' versionCode='17' versionName='0.5.5'"* ]]
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Sign and verify
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${ secrets.MYJOURNAL_KEYSTORE_BASE64 }
+          KEYSTORE_PASSWORD: ${ secrets.MYJOURNAL_KEYSTORE_PASSWORD }
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_BASE64:?Missing MYJOURNAL_KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Missing MYJOURNAL_KEYSTORE_PASSWORD}"
+          key=$(mktemp "$RUNNER_TEMP/myjournal.XXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$RUNNER_TEMP/MyJournal-0.5.5-release.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias myjournal \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f -- "$key"
+          unset KEYSTORE_PASSWORD
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          sha256sum "$apk"
+      - name: Upload signed test APK (explicit opt-in)
+        if: inputs.upload_signed_apk
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: MyJournal-0.5.5-release-${ github.run_attempt }
+          path: ${ runner.temp }/MyJournal-0.5.5-release.apk
+          if-no-files-found: error
+          retention-days: 3
