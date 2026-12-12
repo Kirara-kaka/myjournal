@@ -48,7 +48,7 @@ jobs:
         run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: unsigned-release-${ github.run_attempt }
+          name: unsigned-release-${{ github.run_attempt }}
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: unsigned-release-${ github.run_attempt }
+          name: unsigned-release-${{ github.run_attempt }}
           path: incoming
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
@@ -99,8 +99,8 @@ jobs:
       - name: Sign and verify
         shell: bash
         env:
-          KEYSTORE_BASE64: ${ secrets.MYJOURNAL_KEYSTORE_BASE64 }
-          KEYSTORE_PASSWORD: ${ secrets.MYJOURNAL_KEYSTORE_PASSWORD }
+          KEYSTORE_BASE64: ${{ secrets.MYJOURNAL_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.MYJOURNAL_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077
@@ -124,7 +124,7 @@ jobs:
         if: inputs.upload_signed_apk
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: MyJournal-0.5.5-release-${ github.run_attempt }
-          path: ${ runner.temp }/MyJournal-0.5.5-release.apk
+          name: MyJournal-0.5.5-release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/MyJournal-0.5.5-release.apk
           if-no-files-found: error
           retention-days: 3
