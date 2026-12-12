@@ -165,3 +165,23 @@ private fun ColorStylePanelFixture(dark: Boolean, style: JournalColorStyle) {
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 560, fontScale = 1.6f, locale = "zh-rCN")
 @Composable fun ColorStyleSheetNarrowLargeText() = ColorStylePanelFixture(false, JournalColorStyle.RAINBOW)
+
+private val crowdedEntry = examples.first().copy(
+    tags = linkedSetOf("日常", "校园", "非常长的标签名称用来检查窄屏", "学习", "阅读"),
+    body = "傍晚走过操场，风不冷。\n\n" + "要记得留出最后一行的空间。\n".repeat(18),
+)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
+@Composable fun ReadOverflowDarkPhone() {
+    Frame(true) { JournalRead(crowdedEntry, draft = true, tagColors = tagColors) }
+}
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 720, fontScale = 1.4f, locale = "zh-rCN")
+@Composable fun EditOverflowLightNarrow() {
+    Frame(false) { JournalEditor(crowdedEntry, tags + crowdedEntry.tags, tagColors = tagColors) }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 520, locale = "zh-rCN")
+@Composable fun EntryDatePickerDarkPhone() {
+    Frame(true) { EntryDatePanel(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 12)) }
+}
