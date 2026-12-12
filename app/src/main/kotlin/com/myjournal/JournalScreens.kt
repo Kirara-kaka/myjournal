@@ -39,10 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneOffset
 
 internal fun homeEntryContainer(colors: ColorScheme): Color =
     lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.25f)
@@ -240,27 +238,28 @@ private fun Header(title: String, back: () -> Unit, action: @Composable RowScope
 fun JournalRead(entry: JournalEntry, draft: Boolean, modifier: Modifier = Modifier, onBack: () -> Unit = {},
                 onEdit: () -> Unit = {}, onDelete: () -> Unit = {}, sharedTitle: Modifier = Modifier,
                 tagColors: Map<String, JournalTagColor> = emptyMap()) {
-    var menu by remember { mutableStateOf(false) }
+    var showTags by remember(entry.id) { mutableStateOf(false) }
     Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()) {
-        Header("日记", onBack) {
-            TextButton(onClick = onEdit) { Text(if (draft) "继续编辑" else "编辑") }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "更多" }) { Text("⋮") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("删除日记") }, onClick = { menu = false; onDelete() })
-                }
+        EntryHeader(onBack) {
+            IconButton(onClick = onDelete) { Icon(painterResource(R.drawable.ic_delete), "删除日记") }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 88.dp)) {
+                if (entry.title.isNotBlank()) Text(entry.title, sharedTitle, style = entryTitleStyle())
+                EntryMetadata(entry.date, entry.tags, tagColors, Modifier.padding(top = if (entry.title.isBlank()) 0.dp else 8.dp),
+                    onTags = { showTags = true })
+                EntryBodyDivider()
+                Text(entry.body, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+            FloatingActionButton(onClick = onEdit, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)) {
+                Icon(painterResource(R.drawable.ic_edit), if (draft) "继续编辑" else "编辑")
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Text(entry.date.chineseDate(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            if (entry.tags.isNotEmpty()) FlowRow(
-                Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) { entry.tags.forEach { TagBadge(it, tagColors[it]) } }
-            if (entry.title.isNotBlank()) Text(entry.title, Modifier.padding(top = 16.dp).then(sharedTitle), style = MaterialTheme.typography.headlineSmall)
-            Text(entry.body, Modifier.padding(top = 12.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyLarge)
-        }
     }
+    if (showTags) EntryReadTags(entry.tags, tagColors) { showTags = false }
 }
 
 @Composable
@@ -271,44 +270,29 @@ fun JournalEditor(
     onReplaceTag: (String, String?, JournalTagColor?) -> Unit = { _, _, _ -> },
     tagColors: Map<String, JournalTagColor> = emptyMap(),
 ) {
-    var showTags by remember { mutableStateOf(false) }
-    var showDate by remember { mutableStateOf(false) }
+    var showTags by remember(entry.id) { mutableStateOf(false) }
+    var showDate by remember(entry.id) { mutableStateOf(false) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 680.dp).fillMaxWidth()) {
-        Header("编辑日记", onBack) {
-            Button(onClick = onSave, enabled = !entry.isBlank, modifier = Modifier.padding(end = 8.dp)) { Text("保存") }
+        EntryHeader(onBack) {
+            Button(onClick = onSave, enabled = !entry.isBlank, modifier = Modifier.padding(end = 4.dp)) { Text("保存") }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            TextButton(onClick = { showDate = true }, contentPadding = PaddingValues(0.dp)) { Text(entry.date.chineseDate()) }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                entry.tags.forEach { tag -> JournalChip(tag, false, tagColors[tag], showCheck = false) { showTags = true } }
-                JournalChip("＋ 标签", false) { showTags = true }
-            }
-            JournalField(entry.title, "标题（可选）", MaterialTheme.typography.headlineSmall,
-                singleLine = true, modifier = Modifier.padding(top = 14.dp), onEdit = { onChange(entry.copy(title = it)) })
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)) {
+            JournalField(entry.title, "标题（可选）", entryTitleStyle(),
+                singleLine = true, onEdit = { onChange(entry.copy(title = it)) })
+            EntryMetadata(entry.date, entry.tags, tagColors, Modifier.padding(top = 8.dp),
+                onDate = { keyboard?.hide(); showDate = true }, onTags = { keyboard?.hide(); showTags = true })
+            EntryBodyDivider()
             JournalField(entry.body, "今天，想记下什么？", MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(top = 14.dp, bottom = 24.dp).heightIn(min = 130.dp),
+                modifier = Modifier.padding(top = 16.dp).heightIn(min = 130.dp),
                 onEdit = { onChange(entry.copy(body = it)) })
         }
     }
-    if (showDate) {
-        val picker = rememberDatePickerState(initialSelectedDateMillis = entry.date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            yearRange = 1900..LocalDate.now().year,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                    Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() <= LocalDate.now()
-            })
-        DatePickerDialog(onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    picker.selectedDateMillis?.let { millis ->
-                        onChange(entry.copy(date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()))
-                    }
-                    showDate = false
-                }) { Text("确定") }
-            }, dismissButton = { TextButton(onClick = { showDate = false }) { Text("取消") } }) {
-            DatePicker(picker)
-        }
-    }
+    if (showDate) EntryDateSheet(entry.date, onDismiss = { showDate = false }, onConfirm = {
+        onChange(entry.copy(date = it))
+        showDate = false
+    })
     if (showTags) TagSheet(tagNames, entry.tags, tagColors, { showTags = false }, onNewTag, onReplaceTag) {
         onChange(entry.copy(tags = it))
     }
