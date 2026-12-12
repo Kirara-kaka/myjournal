@@ -25,7 +25,25 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          android="$RUNNER_TEMP/myjournal-sdk"
+          tools_zip="$RUNNER_TEMP/android-command-line-tools.zip"
+          bootstrap=$(mktemp -d "$RUNNER_TEMP/android-cli.XXXXXX")
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$tools_zip"
+          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $tools_zip" | sha256sum -c -
+          unzip -q "$tools_zip" -d "$bootstrap"
+          mkdir -p "$android/cmdline-tools"
+          mv "$bootstrap/cmdline-tools" "$android/cmdline-tools/bootstrap"
+          manager="$android/cmdline-tools/bootstrap/bin/sdkmanager"
+          # yes may exit with SIGPIPE once sdkmanager has finished reading.
+          (set +o pipefail; yes | "$manager" --sdk_root="$android" --licenses >/dev/null)
+          "$manager" --sdk_root="$android" --install 'platforms;android-37.1' 'build-tools;36.0.0'
+          test -f "$android/platforms/android-37.1/android.jar"
+          test -x "$android/build-tools/36.0.0/aapt2"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$android" "$android" >> "$GITHUB_ENV"
       - name: Test and assemble unsigned APK
         run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -46,8 +64,29 @@ jobs:
         with:
           name: unsigned-release-${ github.run_attempt }
           path: incoming
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Install signing tools
-        run: sdkmanager 'build-tools;36.0.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          android="$RUNNER_TEMP/myjournal-sdk"
+          tools_zip="$RUNNER_TEMP/android-command-line-tools.zip"
+          bootstrap=$(mktemp -d "$RUNNER_TEMP/android-cli.XXXXXX")
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$tools_zip"
+          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $tools_zip" | sha256sum -c -
+          unzip -q "$tools_zip" -d "$bootstrap"
+          mkdir -p "$android/cmdline-tools"
+          mv "$bootstrap/cmdline-tools" "$android/cmdline-tools/bootstrap"
+          manager="$android/cmdline-tools/bootstrap/bin/sdkmanager"
+          # yes may exit with SIGPIPE once sdkmanager has finished reading.
+          (set +o pipefail; yes | "$manager" --sdk_root="$android" --licenses >/dev/null)
+          "$manager" --sdk_root="$android" --install 'build-tools;36.0.0'
+          test -x "$android/build-tools/36.0.0/apksigner"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$android" "$android" >> "$GITHUB_ENV"
       - name: Validate and align unsigned APK
         shell: bash
         run: |
