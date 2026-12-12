@@ -90,7 +90,12 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 }
                 item {
                     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item { JournalChip("全部", filter == null) { onFilter(null) } }
+                        item {
+                            JournalChip("全部", filter == null,
+                                selectedTone = TagTone(colors.secondaryContainer, colors.onSecondaryContainer)) {
+                                onFilter(null)
+                            }
+                        }
                         items(tags.sorted()) { tag -> JournalChip(tag, filter == tag, tagColors[tag]) { onFilter(tag.takeUnless { filter == tag }) } }
                     }
                 }
@@ -125,7 +130,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
 
 @Composable
 private fun JournalChip(label: String, selected: Boolean, tagColor: JournalTagColor? = null,
-                        showCheck: Boolean = true, click: () -> Unit) {
+                        showCheck: Boolean = true, selectedTone: TagTone? = null, click: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalJournalDark.current
     val tone = tagColor?.tone(dark)
@@ -138,9 +143,9 @@ private fun JournalChip(label: String, selected: Boolean, tagColor: JournalTagCo
         colors = FilterChipDefaults.filterChipColors(
             containerColor = fill,
             labelColor = ink,
-            selectedContainerColor = fill,
-            selectedLabelColor = ink,
-            selectedLeadingIconColor = ink,
+            selectedContainerColor = selectedTone?.fill ?: fill,
+            selectedLabelColor = selectedTone?.ink ?: ink,
+            selectedLeadingIconColor = selectedTone?.ink ?: ink,
         ))
 }
 
