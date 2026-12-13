@@ -12,6 +12,16 @@ android {
         targetSdk = 36
         versionCode = 19
         versionName = "0.6.1"
+        manifestPlaceholders["appLabel"] = "日记"
+    }
+    buildTypes {
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            manifestPlaceholders["appLabel"] = "日记试用"
+            matchingFallbacks += "release"
+        }
     }
     buildFeatures { compose = true }
     experimentalProperties["android.experimental.enableScreenshotTest"] = true
@@ -20,6 +30,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+androidComponents.onVariants(androidComponents.selector().withBuildType("preview")) { variant ->
+    val previewCode = providers.gradleProperty("previewVersionCode").map(String::toInt)
+    variant.outputs.forEach { output ->
+        previewCode.orNull?.let { output.versionCode.set(it) }
+    }
+}
+
 dependencies {
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.compose.material3:material3:1.5.0")
