@@ -1,0 +1,84 @@
+name: Android preview
+on:
+  workflow_dispatch:
+    inputs:
+      upload_preview:
+        description: Sign and make this independent preview APK available in the public repository's Actions
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  build:
+    if: github.repository == 'Kirara-kaka/myjournal' && startsWith(github.ref, 'refs/heads/work/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.preview.outputs.digest }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android-tools
+      - name: Build without any production or preview secrets
+        id: preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$((100000 + GITHUB_RUN_NUMBER))
+          bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assemblePreview -PpreviewVersionCode="$code"
+          details="$(python3 tools/ci/apk.py preview --aapt "$ANDROID_BUILD_TOOLS/aapt" \
+            --directory app/build/outputs/apk/preview --copy-to candidate/preview.apk)"
+          read -r built_code _ <<< "$details"
+          [[ "$built_code" == "$code" ]]
+          printf 'digest=%s\n' "$(sha256sum candidate/preview.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - if: inputs.upload_preview
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-preview-${{ github.run_attempt }}
+          path: candidate/preview.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    if: inputs.upload_preview
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: preview-signing
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: ./.github/actions/android-tools
+        with:
+          platform: 'false'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-preview-${{ github.run_attempt }}
+          path: candidate
+      - name: Sign only the independent preview package
+        env:
+          UNSIGNED_DIGEST: ${{ needs.build.outputs.digest }}
+          KEYSTORE_BASE64: ${{ secrets.PREVIEW_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PREVIEW_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.PREVIEW_CERT_SHA256 }}
+          KEY_ALIAS: myjournal-preview
+        run: |
+          set -euo pipefail
+          [[ "$UNSIGNED_DIGEST" =~ ^[0-9a-f]{64}$ && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$EXPECTED_CERT" != "$(cat tools/ci/production-cert.sha256)" ]]
+          printf '%s  candidate/preview.apk\n' "$UNSIGNED_DIGEST" | sha256sum -c -
+          details="$(python3 tools/ci/apk.py preview --aapt "$ANDROID_BUILD_TOOLS/aapt" --apk candidate/preview.apk)"
+          read -r code version <<< "$details"
+          bash tools/ci/sign-apk.sh candidate/preview.apk "signed/MyJournal-$version-$code.apk" "$EXPECTED_CERT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: MyJournal-preview-${{ github.run_number }}
+          path: signed/*.apk
+          if-no-files-found: error
+          retention-days: 7
