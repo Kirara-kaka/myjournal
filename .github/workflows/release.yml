@@ -1,0 +1,165 @@
+name: Prepare Android Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable version tag on a verified main commit (vX.Y.Z)
+        required: true
+        type: string
+  workflow_run:
+    workflows: [Request Android release]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: android-production-release
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: >-
+      github.repository == 'Kirara-kaka/myjournal' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag, main ancestry and exact CI run
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          SIGNAL_SHA: ${{ github.event.workflow_run.head_sha }}
+          SIGNAL_WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          SIGNAL_REF: ${{ github.event.workflow_run.head_branch }}
+        run: bash tools/ci/resolve-release.sh
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.package.outputs.code }}
+      digest: ${{ steps.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - uses: ./control/.github/actions/android-tools
+      - name: Build unsigned release
+        working-directory: source
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Verify application ID, version and installed version floor
+        id: package
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          FLOOR: ${{ vars.PRODUCTION_VERSION_FLOOR }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp --method GET "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq 'add // []' > "$RUNNER_TEMP/releases.json"
+          details="$(python3 control/tools/ci/apk.py official --tag "$TAG" --floor "$FLOOR" \
+            --releases "$RUNNER_TEMP/releases.json" --aapt "$ANDROID_BUILD_TOOLS/aapt" \
+            --directory source/app/build/outputs/apk/release --copy-to candidate/unsigned.apk)"
+          read -r code _ <<< "$details"
+          digest="$(sha256sum candidate/unsigned.apk | cut -d ' ' -f 1)"
+          printf 'code=%s\ndigest=%s\n' "$code" "$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: candidate/unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  sign-and-draft:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      # Read the signing helpers only from the main controller's own commit, not the candidate.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/android-tools
+        with:
+          platform: 'false'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: candidate
+      - name: Verify the exact candidate, then sign with the pinned certificate
+        id: sign
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          UNSIGNED_DIGEST: ${{ needs.build.outputs.digest }}
+          EXPECTED_CODE: ${{ needs.build.outputs.code }}
+          SIGNING_READY: ${{ vars.PRODUCTION_SIGNING_READY }}
+          KEYSTORE_BASE64: ${{ secrets.PRODUCTION_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PRODUCTION_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: myjournal
+        run: |
+          set -euo pipefail
+          [[ "$SIGNING_READY" == true && "$UNSIGNED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  candidate/unsigned.apk\n' "$UNSIGNED_DIGEST" | sha256sum -c -
+          details="$(python3 tools/ci/apk.py official --tag "$TAG" --apk candidate/unsigned.apk --aapt "$ANDROID_BUILD_TOOLS/aapt")"
+          read -r code version <<< "$details"
+          [[ "$code" == "$EXPECTED_CODE" ]]
+          file="signed/MyJournal-$version.apk"
+          bash tools/ci/sign-apk.sh candidate/unsigned.apk "$file" "$(cat tools/ci/production-cert.sha256)"
+          digest="$(sha256sum "$file" | cut -d ' ' -f 1)"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: Create draft without modifying an existing Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SOURCE: ${{ needs.plan.outputs.sha }}
+          CODE: ${{ needs.build.outputs.code }}
+          DIGEST: ${{ steps.sign.outputs.digest }}
+          FLOOR: ${{ vars.PRODUCTION_VERSION_FLOOR }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          # Compare against the live tag just before drafting. Tag rulesets should forbid moves.
+          tag_refs="$(git ls-remote --exit-code origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          current="$(awk -v ref="refs/tags/$TAG" '
+            $2 == ref { tag = $1 }
+            $2 == ref "^{}" { peeled = $1 }
+            END { print peeled ? peeled : tag }
+          ' <<< "$tag_refs")"
+          [[ "$current" == "$SOURCE" ]]
+          git merge-base --is-ancestor "$SOURCE" refs/remotes/origin/main
+          name="MyJournal-${TAG#v}.apk"
+          printf '%s  %s\n' "$DIGEST" "$name" > signed/SHA256SUMS.txt
+          (cd signed; sha256sum -c SHA256SUMS.txt)
+          gh api --paginate --slurp --method GET "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq 'add // []' > "$RUNNER_TEMP/releases.json"
+          PYTHONPATH=tools/ci python3 -c 'import json, sys; from apk import check_releases, positive_code; check_releases(json.load(sys.stdin), sys.argv[1], sys.argv[2], positive_code(sys.argv[3]))' \
+            "$FLOOR" "$TAG" "$CODE" < "$RUNNER_TEMP/releases.json"
+          printf 'MyJournal %s\n\nSource: %s\nAndroid versionCode: %s\n\n<!-- myjournal-version-code: %s -->\n' \
+            "$TAG" "$SOURCE" "$CODE" "$CODE" > "$RUNNER_TEMP/notes.md"
+          # Always a draft; the owner must publish it explicitly in the GitHub UI.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "MyJournal $TAG" --notes-file "$RUNNER_TEMP/notes.md" signed/"$name" signed/SHA256SUMS.txt
