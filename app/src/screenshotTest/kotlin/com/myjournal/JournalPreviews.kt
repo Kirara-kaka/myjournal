@@ -188,7 +188,7 @@ private val crowdedEntry = examples.first().copy(
 
 private val railToday = LocalDate.of(2026, 12, 13)
 private val railEntries = listOf(
-    JournalEntry("r1", railToday, "复习线代", "把直和的例题又做了一遍。", linkedSetOf("学习"), 5),
+    JournalEntry("r1", railToday, "复习线代", "把直和的例题又做了一遍，终于弄明白了证明怎么写。", linkedSetOf("学习"), 5),
     JournalEntry("r2", railToday, "考完去散步", "操场风有点冷，天倒是很透。", linkedSetOf("日常"), 4),
     JournalEntry("r3", railToday.minusDays(2), "喵", "窗边晒太阳，怎么叫都不动。", linkedSetOf("日常", "阅读"), 3),
     JournalEntry("r4", LocalDate.of(2026, 11, 30), "十一月最后一天", "翻到这一页才发现快入冬了。", linkedSetOf("日常"), 2),
@@ -211,4 +211,23 @@ private val railEntries = listOf(
 @PreviewTest @Preview(widthDp = 320, heightDp = 885, fontScale = 1.7f, locale = "zh-rCN")
 @Composable fun HomeDateRailLargeText() {
     Frame(false) { JournalHome(railEntries, tags, null, tagColors = tagColors, today = railToday) }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 750, locale = "zh-rCN")
+@Composable fun HomeTopSelectedTagDark() {
+    JournalTheme(true, JournalAppearance(presetId = "wisteria", colorStyle = JournalColorStyle.VIBRANT)) {
+        Surface(Modifier.fillMaxSize()) {
+            JournalHome(railEntries, setOf("学习", "日常", "阅读", "随手记"), "日常",
+                tagColors = tagColors, today = railToday)
+        }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 660, fontScale = 1.35f, locale = "zh-rCN")
+@Composable fun HomeCardTagOverflow() {
+    val overflowTags = linkedSetOf("日常", "特别长的学习标签", "阅读", "校园", "跑步", "线代", "想法")
+    Frame(false) {
+        JournalHome(listOf(railEntries.first().copy(tags = overflowTags)), overflowTags, null,
+            tagColors = tagColors, today = railToday)
+    }
 }

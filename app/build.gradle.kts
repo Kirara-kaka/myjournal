@@ -26,6 +26,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview:1.13.0")
     debugImplementation("androidx.compose.ui:ui-tooling:1.13.0")
     add("screenshotTestImplementation", "androidx.compose.ui:ui-tooling:1.13.0")
+    add("screenshotTestImplementation", "androidx.compose.animation:animation-core:1.13.0")
     add("screenshotTestImplementation", "com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

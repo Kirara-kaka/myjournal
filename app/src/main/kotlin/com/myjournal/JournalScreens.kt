@@ -32,10 +32,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +62,8 @@ internal fun homeEntryInk(fill: Color, preferred: Color, fallback: Color): Color
     }
 }
 
+private fun homeTagTone(colors: ColorScheme) = TagTone(colors.secondaryContainer, colors.onSecondaryContainer)
+
 @Composable
 fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?, modifier: Modifier = Modifier,
                 onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
@@ -70,6 +74,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
     val cardFill = homeEntryContainer(colors)
+    val filterSelectedTone = homeTagTone(colors)
     val titleInk = homeEntryInk(cardFill, colors.onSurface, colors.onSurface)
     val supportingInk = homeEntryInk(cardFill, colors.onSurfaceVariant, titleInk)
     val months = remember(entries, filter) { homeDates(entries, filter) }
@@ -87,7 +92,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
             ) {
                 item {
                     Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("日记", Modifier.weight(1f), style = MaterialTheme.typography.headlineLargeEmphasized)
+                        Text("日记", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                         FilledTonalButton(onClick = onReview) { Text("回顾") }
                         IconButton(onClick = onSettings) {
                             Icon(painterResource(R.drawable.ic_settings), contentDescription = "设置")
@@ -95,14 +100,39 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                     }
                 }
                 item {
-                    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item {
-                            JournalChip("全部", filter == null,
-                                selectedTone = TagTone(colors.secondaryContainer, colors.onSecondaryContainer)) {
-                                onFilter(null)
+                    val options = listOf<String?>(null) + tags.sorted()
+                    LazyRow(
+                        Modifier.fillMaxWidth().selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    ) {
+                        items(options.size) { index ->
+                            val tag = options[index]
+                            val checked = tag == filter
+                            ToggleButton(
+                                checked = checked,
+                                onCheckedChange = { onFilter(if (checked) null else tag) },
+                                shapes = when {
+                                    options.size == 1 -> ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.size)
+                                    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                colors = ToggleButtonDefaults.colors(
+                                    containerColor = colors.surfaceContainerHigh,
+                                    contentColor = colors.onSurfaceVariant,
+                                    checkedContainerColor = filterSelectedTone.fill,
+                                    checkedContentColor = filterSelectedTone.ink,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 17.dp, vertical = 6.dp),
+                                modifier = Modifier.widthIn(max = 220.dp).semantics { role = Role.RadioButton },
+                            ) {
+                                if (checked) {
+                                    TagCheck(Modifier.size(ToggleButtonDefaults.IconSize))
+                                    Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
+                                }
+                                Text(tag ?: "全部", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        items(tags.sorted()) { tag -> JournalChip(tag, filter == tag, tagColors[tag]) { onFilter(tag.takeUnless { filter == tag }) } }
                     }
                 }
                 if (months.isEmpty()) item {
@@ -172,11 +202,13 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                     }
                 }
             }
-            ExtendedFloatingActionButton(
+            FloatingActionButton(
                 onClick = onWrite, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                 elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-            ) { Text("写一篇") }
+            ) {
+                Icon(painterResource(R.drawable.ic_add), "写一篇")
+            }
         }
     }
 }
@@ -208,9 +240,10 @@ private fun TagCheck(modifier: Modifier = Modifier, ink: Color = LocalContentCol
 }
 
 @Composable
-private fun TagBadge(label: String, tagColor: JournalTagColor?, modifier: Modifier = Modifier) {
+private fun TagBadge(label: String, tagColor: JournalTagColor?, modifier: Modifier = Modifier,
+                     overrideTone: TagTone? = null) {
     val colors = MaterialTheme.colorScheme
-    val tone = tagColor?.tone(LocalJournalDark.current)
+    val tone = overrideTone ?: tagColor?.tone(LocalJournalDark.current)
     Text(label,
         modifier = modifier.widthIn(max = 220.dp)
             .background(tone?.fill ?: colors.surfaceVariant, MaterialTheme.shapes.small)
@@ -231,7 +264,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
     }
     val hasExcerpt = excerpt.isNotBlank()
     val hasTags = e.tags.isNotEmpty()
-    val tagsInline = hasExcerpt && hasTags && LocalDensity.current.fontScale <= 1.25f &&
+    val tagsInline = showDate && hasExcerpt && hasTags && LocalDensity.current.fontScale <= 1.25f &&
         e.tags.size <= 2 && e.tags.all { it.length <= 8 }
     SegmentedListItem(
         onClick = click,
@@ -243,7 +276,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.weight(1f)) {
                     Text(e.displayTitle, modifier = titleModifier,
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = if (showDate) FontWeight.SemiBold else FontWeight.Medium),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (showDate) Text("${e.date.dayOfMonth} 日", Modifier.padding(top = 2.dp),
@@ -257,17 +290,51 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
                     EntryTags(e.tags, tagColors, Modifier.widthIn(max = 144.dp))
                 }
             } else {
-                if (hasExcerpt) EntryExcerpt(excerpt, supportingColor)
-                if (hasTags) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth())
+                if (hasExcerpt) EntryExcerpt(excerpt, supportingColor, maxLines = if (showDate) 2 else 1)
+                if (hasTags) {
+                    if (showDate) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth())
+                    else HomeCardTags(e.tags)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EntryExcerpt(excerpt: String, color: Color, modifier: Modifier = Modifier) {
-    Text(excerpt, modifier, maxLines = 2, overflow = TextOverflow.Ellipsis,
+private fun EntryExcerpt(excerpt: String, color: Color, modifier: Modifier = Modifier, maxLines: Int = 2) {
+    Text(excerpt, modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.bodyMedium, color = color)
+}
+
+@Composable
+private fun HomeCardTags(tags: Set<String>) {
+    val tone = homeTagTone(MaterialTheme.colorScheme)
+    SubcomposeLayout(Modifier.fillMaxWidth()) { limits ->
+        val gap = 6.dp.roundToPx()
+        val slots = limits.copy(minWidth = 0, minHeight = 0)
+        val pills = tags.mapIndexed { index, tag ->
+            subcompose(index) { TagBadge(tag, null, overrideTone = tone) }.single().measure(slots)
+        }
+        // fitEntryTags budgets a gap before each item; there is no leading neighbor here.
+        val (visible, more) = fitEntryTags(limits.maxWidth + gap, gap, pills.map { it.width }, false) { hidden ->
+            val badge = subcompose("more-$hidden") {
+                TagBadge("+$hidden", null, Modifier.clearAndSetSemantics {
+                    contentDescription = "另有 $hidden 个标签"
+                }, overrideTone = tone)
+            }.single().measure(slots)
+            badge.width to badge
+        }
+        val shown = pills.take(visible) + listOfNotNull(more)
+        val width = shown.sumOf { it.width } + (shown.size - 1).coerceAtLeast(0) * gap
+        val height = shown.maxOfOrNull { it.height } ?: 0
+        layout(limits.maxWidth, height) {
+            var x = (limits.maxWidth - width).coerceAtLeast(0)
+            for (pill in shown) {
+                pill.placeRelative(x, (height - pill.height) / 2)
+                x += pill.width + gap
+            }
+        }
+    }
 }
 
 @Composable
