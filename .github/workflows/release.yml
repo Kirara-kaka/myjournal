@@ -3,9 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable version tag on a verified main commit (vX.Y.Z)
+        description: "Release version, for example v0.6.1"
         required: true
         type: string
+      create_tag:
+        description: "Create the tag from this verified main commit if missing"
+        type: boolean
+        default: false
   workflow_run:
     workflows: [Request Android release]
     types: [completed]
@@ -40,6 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.tag }}
+          CREATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.create_tag }}
           SIGNAL_SHA: ${{ github.event.workflow_run.head_sha }}
           SIGNAL_WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
           SIGNAL_REF: ${{ github.event.workflow_run.head_branch }}
@@ -136,6 +141,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
           SOURCE: ${{ needs.plan.outputs.sha }}
+          CREATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.create_tag }}
           CODE: ${{ needs.build.outputs.code }}
           DIGEST: ${{ steps.sign.outputs.digest }}
           FLOOR: ${{ vars.PRODUCTION_VERSION_FLOOR }}
@@ -143,15 +149,6 @@ jobs:
           set -euo pipefail
           [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
-          # Compare against the live tag just before drafting. Tag rulesets should forbid moves.
-          tag_refs="$(git ls-remote --exit-code origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
-          current="$(awk -v ref="refs/tags/$TAG" '
-            $2 == ref { tag = $1 }
-            $2 == ref "^{}" { peeled = $1 }
-            END { print peeled ? peeled : tag }
-          ' <<< "$tag_refs")"
-          [[ "$current" == "$SOURCE" ]]
-          git merge-base --is-ancestor "$SOURCE" refs/remotes/origin/main
           name="MyJournal-${TAG#v}.apk"
           printf '%s  %s\n' "$DIGEST" "$name" > signed/SHA256SUMS.txt
           (cd signed; sha256sum -c SHA256SUMS.txt)
@@ -160,6 +157,8 @@ jobs:
             "$FLOOR" "$TAG" "$CODE" < "$RUNNER_TEMP/releases.json"
           printf 'MyJournal %s\n\nSource: %s\nAndroid versionCode: %s\n\n<!-- myjournal-version-code: %s -->\n' \
             "$TAG" "$SOURCE" "$CODE" "$CODE" > "$RUNNER_TEMP/notes.md"
+          # Runs after production approval, signature checks, and version checks.
+          bash tools/ci/ensure-release-tag.sh
           # Always a draft; the owner must publish it explicitly in the GitHub UI.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "MyJournal $TAG" --notes-file "$RUNNER_TEMP/notes.md" signed/"$name" signed/SHA256SUMS.txt

@@ -20,7 +20,19 @@ else
   tag="$REQUESTED_TAG"
 fi
 [[ "$tag" =~ $stable ]]
-sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${CREATE_TAG:-false}" == true ]]; then
+  [[ "$GITHUB_REF" == refs/heads/main ]]
+  sha="$GITHUB_SHA"
+  [[ "$sha" == "$(git rev-parse HEAD)" ]]
+  if git show-ref --verify --quiet "refs/tags/$tag"; then
+    [[ "$(git rev-parse --verify "refs/tags/${tag}^{commit}")" == "$sha" ]] || {
+      echo "This tag already points to another commit. It will not be moved." >&2
+      exit 1
+    }
+  fi
+else
+  sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+fi
 [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
 if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then [[ "$sha" == "$SIGNAL_SHA" ]]; fi
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main
