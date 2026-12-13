@@ -29,7 +29,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -63,13 +65,19 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
                 onEntry: (JournalEntry) -> Unit = {}, onSettings: () -> Unit = {},
                 sharedTitle: @Composable (JournalEntry) -> Modifier = { Modifier },
-                listState: LazyListState = rememberLazyListState(), tagColors: Map<String, JournalTagColor> = emptyMap()) {
+                listState: LazyListState = rememberLazyListState(), tagColors: Map<String, JournalTagColor> = emptyMap(),
+                today: LocalDate = LocalDate.now()) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
     val cardFill = homeEntryContainer(colors)
     val titleInk = homeEntryInk(cardFill, colors.onSurface, colors.onSurface)
     val supportingInk = homeEntryInk(cardFill, colors.onSurfaceVariant, titleInk)
-    val shown = entries.filter { filter == null || filter in it.tags }
+    val months = remember(entries, filter) { homeDates(entries, filter) }
+    val scale = LocalDensity.current.fontScale
+    val badge = (56f + (scale - 1f).coerceIn(0f, 1f) * 18f).dp
+    val railWidth = badge + 8.dp
+    val dateFont = (28f * (1.35f / scale).coerceAtMost(1f)).sp
+    val firstRowMinHeight = badge + (18f * scale.coerceAtLeast(1f)).dp + 12.dp
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             LazyColumn(
@@ -97,21 +105,68 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                         items(tags.sorted()) { tag -> JournalChip(tag, filter == tag, tagColors[tag]) { onFilter(tag.takeUnless { filter == tag }) } }
                     }
                 }
-                if (shown.isEmpty()) item {
+                if (months.isEmpty()) item {
                     Text(if (filter == null) "还没有日记。" else "这个标签下还没有日记。",
                         Modifier.padding(top = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                shown.groupBy { YearMonth.from(it.date) }.forEach { (month, group) ->
+                months.forEach { (month, dates) ->
                     item(key = "month-$month") {
-                        Text("${month.year} 年 ${month.monthValue} 月", Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec()).padding(top = 18.dp, bottom = 8.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+                        Row(Modifier.fillMaxWidth().animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
+                            .padding(top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${month.year} 年 ${month.monthValue} 月", Modifier.weight(1f).semantics { heading() },
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.width(10.dp))
+                            Text("${dates.values.sumOf { it.size }} 篇日记", color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
                     }
-                    items(group.size, key = { group[it].id }) { i ->
-                        Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
-                            .padding(bottom = if (i == group.lastIndex) 0.dp else ListItemDefaults.SegmentedGap)) {
-                            EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i]),
-                                containerColor = cardFill, contentColor = titleInk, supportingColor = supportingInk) {
-                                onEntry(group[i])
+                    dates.forEach { (date, group) ->
+                        items(group.size, key = { group[it].id }) { i ->
+                            val first = i == 0
+                            val last = i == group.lastIndex
+                            Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())) {
+                                Row(Modifier.fillMaxWidth()
+                                    .padding(bottom = if (last) 12.dp else ListItemDefaults.SegmentedGap),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Spacer(Modifier.width(railWidth))
+                                    Box(Modifier.weight(1f)) {
+                                        EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i]),
+                                            containerColor = cardFill, contentColor = titleInk, supportingColor = supportingInk,
+                                            showDate = false,
+                                            modifier = if (first) Modifier.heightIn(min = firstRowMinHeight) else Modifier) {
+                                            onEntry(group[i])
+                                        }
+                                    }
+                                }
+                                Box(Modifier.matchParentSize()) {
+                                    Column(Modifier.width(railWidth).fillMaxHeight(),
+                                        horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (first) {
+                                            val weekday = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[date.dayOfWeek.value - 1]
+                                            val isToday = date == today
+                                            Column(Modifier.padding(top = 3.dp).clearAndSetSemantics {
+                                                heading()
+                                                contentDescription = "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，$weekday"
+                                            }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Surface(Modifier.size(badge), shape = MaterialShapes.Cookie4Sided.toShape(),
+                                                    color = if (isToday) colors.primary else colors.secondaryContainer,
+                                                    contentColor = if (isToday) colors.onPrimary else colors.onSecondaryContainer) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.headlineSmallEmphasized.copy(fontSize = dateFont),
+                                                            maxLines = 1, softWrap = false)
+                                                    }
+                                                }
+                                                Text(weekday, Modifier.padding(top = 3.dp), color = colors.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            }
+                                            if (!last) Spacer(Modifier.height(5.dp))
+                                        }
+                                        if (!first || !last) {
+                                            Box(Modifier.weight(1f).width(1.dp).background(colors.outlineVariant))
+                                            if (last) Spacer(Modifier.height(12.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -169,7 +224,8 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
                      titleModifier: Modifier = Modifier,
                      containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
                      contentColor: Color = Color.Unspecified,
-                     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant, click: () -> Unit) {
+                     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     showDate: Boolean = true, modifier: Modifier = Modifier, click: () -> Unit) {
     val excerpt = remember(e.title, e.body) {
         if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
     }
@@ -180,7 +236,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
     SegmentedListItem(
         onClick = click,
         shapes = ListItemDefaults.segmentedShapes(index, count),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.segmentedColors(containerColor = containerColor, contentColor = contentColor),
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -190,7 +246,7 @@ private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<Str
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text("${e.date.dayOfMonth} 日", Modifier.padding(top = 2.dp),
+                if (showDate) Text("${e.date.dayOfMonth} 日", Modifier.padding(top = 2.dp),
                     style = MaterialTheme.typography.labelMedium, color = supportingColor,
                     maxLines = 1, softWrap = false)
             }
