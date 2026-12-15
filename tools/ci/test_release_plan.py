@@ -30,8 +30,27 @@ class ReleasePlanTest(unittest.TestCase):
         self.gh.write_text("""#!/usr/bin/env bash
 if [[ "$1 $2" == 'api repos/test/project/actions/workflows/release-tag.yml' ]]; then
   echo 10
-elif [[ " $* " == *' branch=main '* && " $* " == *' event=push '* ]]; then
-  printf '%s\n' "$MOCK_SUCCESS_SHA"
+elif [[ "$1 $2 $3 $4" == 'api --method GET repos/test/project/actions/workflows/ci.yml/runs' &&
+        " $* " == *' branch=main '* && " $* " == *' event=push '* &&
+        " $* " == *" head_sha=$GITHUB_SHA "* ]]; then
+  # Simulate the false negative from the provider when the status filter is used.
+  if [[ " $* " == *' status='* ]]; then
+    echo '{"workflow_runs":[]}'
+  else
+    python3 - <<'JSON_FIXTURE'
+import json
+import os
+print(json.dumps({"workflow_runs": [
+    dict(head_sha=os.environ["GITHUB_SHA"], head_branch="main", event="push",
+         status="completed", conclusion="failure"),
+    dict(head_sha=os.environ["MOCK_SUCCESS_SHA"],
+         head_branch=os.getenv("MOCK_BRANCH", "main"),
+         event=os.getenv("MOCK_EVENT", "push"),
+         status=os.getenv("MOCK_STATUS", "completed"),
+         conclusion=os.getenv("MOCK_CONCLUSION", "success")),
+]}))
+JSON_FIXTURE
+  fi
 elif [[ "$1 $2 $3 $4" == 'api --method POST repos/test/project/git/refs' ]]; then
   [[ "$5" == "-f" && "$7" == "-f" && "$9" == "--silent" ]] || exit 6
   git --git-dir="$MOCK_REMOTE" update-ref "${6#ref=}" "${8#sha=}" ""
@@ -94,6 +113,22 @@ fi
         ):
             with self.subTest(overrides=overrides):
                 proc, outputs = self.plan(**(options | overrides))
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(outputs, "")
+
+    def test_requires_exact_success_when_provider_returns_unfiltered_runs(self):
+        proc, outputs = self.plan()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(f"sha={self.commit}\n", outputs)
+        for options in (
+            dict(MOCK_CONCLUSION="failure"),
+            dict(MOCK_STATUS="in_progress"),
+            dict(MOCK_BRANCH="work/other"),
+            dict(MOCK_EVENT="pull_request"),
+            dict(MOCK_SUCCESS_SHA=self.work),
+        ):
+            with self.subTest(options=options):
+                proc, outputs = self.plan(**options)
                 self.assertNotEqual(proc.returncode, 0)
                 self.assertEqual(outputs, "")
 

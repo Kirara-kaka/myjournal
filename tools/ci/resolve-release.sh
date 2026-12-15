@@ -36,9 +36,13 @@ fi
 [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
 if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then [[ "$sha" == "$SIGNAL_SHA" ]]; fi
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main
-passed="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-  -f branch=main -f event=push -f head_sha="$sha" -f status=success --jq '.workflow_runs[0].head_sha // empty')"
-[[ "$passed" == "$sha" ]] || {
+# The status-filtered GitHub index may omit a successful run visible without
+# that filter. Keep the workflow/branch/event/SHA query and require success locally.
+runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+  -f branch=main -f event=push -f head_sha="$sha" -F per_page=100)"
+jq -e --arg sha "$sha" 'any(.workflow_runs[];
+  .head_sha == $sha and .head_branch == "main" and .event == "push" and
+  .status == "completed" and .conclusion == "success")' <<< "$runs" >/dev/null || {
   echo "This exact main commit has not passed Android CI. Wait for CI, then run manually." >&2
   exit 1
 }
