@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -78,6 +79,8 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val homeList = rememberLazyListState()
+    val reviewList = rememberLazyListState()
+    val primaryPager = rememberPagerState { 2 }
     val notices = remember { SnackbarHostState() }
     var data by remember { mutableStateOf<JournalState?>(null) }
     var readError by remember { mutableStateOf(false) }
@@ -133,7 +136,7 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
     val original = snapshot?.entries?.firstOrNull { it.id == route.entryId }
     fun goBack(source: JournalRoute) {
         if (!saving && route == source) source.parent?.let {
-            if (source.page == JournalPage.EDITOR) {
+            if (source.page == JournalPage.EDITOR || source.page == JournalPage.SEARCH) {
                 keyboard?.hide()
                 focus.clearFocus()
             }
@@ -155,14 +158,31 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
                         val screenEntry = snapshot.entries.firstOrNull { it.id == screen.entryId }
                         val back = { goBack(screen) }
                         when (screen.page) {
-                            JournalPage.HOME -> JournalHome(
-                                entries = presentedEntries, tags = snapshot.tags, filter = filter, modifier = area,
-                                onFilter = { filter = it }, onReview = { route = JournalRoute(JournalPage.REVIEW) },
+                            JournalPage.HOME -> JournalPrimaryShell(
+                                pager = primaryPager, modifier = area, active = route == screen,
+                                onSearch = { route = JournalRoute(JournalPage.SEARCH) },
+                                onSettings = { route = JournalRoute(JournalPage.SETTINGS) },
                                 onWrite = { composer = snapshot.newDraft ?: JournalEntry.draft(); route = JournalRoute(JournalPage.EDITOR) },
-                                onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id) },
-                                onSettings = { route = JournalRoute(JournalPage.SETTINGS) }, sharedTitle = sharedTitle, listState = homeList,
-                                tagColors = snapshot.tagColors,
+                                home = { body ->
+                                    JournalHome(presentedEntries, snapshot.tags, filter, body,
+                                        onFilter = { filter = it },
+                                        onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id) },
+                                        sharedTitle = sharedTitle, listState = homeList, tagColors = snapshot.tagColors)
+                                },
+                                review = { body ->
+                                    JournalReview(presentedEntries, month, selectedDate, body,
+                                        onMonth = { month = it; selectedDate = it.atDay(1) },
+                                        onSelect = { selectedDate = it },
+                                        onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id, EntryOrigin.REVIEW) },
+                                        tagColors = snapshot.tagColors, listState = reviewList)
+                                },
                             )
+                            JournalPage.SEARCH -> SearchScreen(ordered, back, { entry ->
+                                keyboard?.hide()
+                                focus.clearFocus()
+                                lastRead = entry
+                                route = JournalRoute(JournalPage.READ, entry.id, EntryOrigin.SEARCH)
+                            }, area)
                             JournalPage.SETTINGS -> JournalSettings(
                                 appearance = appearance, wallpaperSupported = Build.VERSION.SDK_INT >= 31,
                                 canExport = snapshot.entries.isNotEmpty(), modifier = area, onBack = back,
@@ -174,10 +194,6 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
                                 modifier = area, onBack = back,
                                 onChange = { persist((data ?: snapshot).copy(appearance = it)) },
                             )
-                            JournalPage.REVIEW -> JournalReview(presentedEntries, month, selectedDate, area,
-                                onBack = back, onMonth = { month = it; selectedDate = it.atDay(1) },
-                                onSelect = { selectedDate = it }, onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id, fromReview = true) },
-                                tagColors = snapshot.tagColors)
                             JournalPage.READ -> (screenEntry ?: lastRead?.takeIf { it.id == screen.entryId })?.let { entry ->
                                 JournalRead(entry, snapshot.edits.containsKey(entry.id), area, back,
                                     onEdit = { composer = snapshot.edits[entry.id] ?: entry; route = screen.copy(page = JournalPage.EDITOR) },

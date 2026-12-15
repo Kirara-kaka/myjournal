@@ -32,22 +32,24 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 
-internal enum class JournalPage { HOME, REVIEW, SETTINGS, APPEARANCE, READ, EDITOR }
+internal enum class JournalPage { HOME, SEARCH, SETTINGS, APPEARANCE, READ, EDITOR }
+
+internal enum class EntryOrigin { HOME, REVIEW, SEARCH }
 
 internal data class JournalRoute(
     val page: JournalPage = JournalPage.HOME,
     val entryId: String? = null,
-    val fromReview: Boolean = false,
+    val entryOrigin: EntryOrigin = EntryOrigin.HOME,
 ) {
     val parent: JournalRoute? get() = when (page) {
         JournalPage.HOME -> null
-        JournalPage.REVIEW, JournalPage.SETTINGS -> JournalRoute()
+        JournalPage.SEARCH, JournalPage.SETTINGS -> JournalRoute()
         JournalPage.APPEARANCE -> JournalRoute(JournalPage.SETTINGS)
-        JournalPage.READ -> JournalRoute(if (fromReview) JournalPage.REVIEW else JournalPage.HOME)
+        JournalPage.READ -> JournalRoute(if (entryOrigin == EntryOrigin.SEARCH) JournalPage.SEARCH else JournalPage.HOME)
         JournalPage.EDITOR -> if (entryId == null) JournalRoute() else copy(page = JournalPage.READ)
     }
 
-    val stateKey get() = "${page.name}:${entryId.orEmpty()}:$fromReview"
+    val stateKey get() = "${page.name}:${entryId.orEmpty()}:$entryOrigin"
 
     fun movementTo(target: JournalRoute) = when {
         target.parent == this && target.page == JournalPage.EDITOR && target.entryId == null -> PageMovement.UP
@@ -206,7 +208,7 @@ internal fun JournalPageHost(
                 } else Modifier
             )) {
                 val shareTitles = screen.page == JournalPage.HOME ||
-                    (screen.page == JournalPage.READ && !screen.fromReview)
+                    (screen.page == JournalPage.READ && screen.entryOrigin == EntryOrigin.HOME)
                 val returningTitle = transition.currentState.movementTo(transition.targetState).isReturn
                 val destination: @Composable () -> Unit = {
                     content(screen, Modifier.fillMaxSize()) { entry ->

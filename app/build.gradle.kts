@@ -10,16 +10,16 @@ android {
         applicationId = "com.myjournal"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.6.1"
-        manifestPlaceholders["appLabel"] = "日记"
+        versionCode = 21
+        versionName = "0.7.0"
+        manifestPlaceholders["appLabel"] = "栞"
     }
     buildTypes {
         create("preview") {
             initWith(getByName("release"))
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-preview"
-            manifestPlaceholders["appLabel"] = "日记试用"
+            manifestPlaceholders["appLabel"] = "栞·试用"
             matchingFallbacks += "release"
         }
     }
