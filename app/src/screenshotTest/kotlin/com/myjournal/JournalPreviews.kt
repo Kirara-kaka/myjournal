@@ -98,7 +98,7 @@ private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to Jou
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun TagsDarkPhone() {
     val filtered = examples.take(3).map { it.copy(tags = setOf("学习") + (it.tags - "日常")) }
-    Frame(true) { JournalHome(filtered, tags, "学习", tagColors = tagColors) }
+    Frame(true) { JournalHome(filtered, tags, "学习", tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 600, fontScale = 1.4f, locale = "zh-rCN")
@@ -126,14 +126,14 @@ private val layoutEntries = listOf(
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 690, locale = "zh-rCN")
 @Composable fun EntryLayoutDarkPhone() {
-    Frame(true) { JournalHome(layoutEntries, tags, null, tagColors = tagColors) }
+    Frame(true) { JournalHome(layoutEntries, tags, null, tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 790, fontScale = 1.4f, locale = "zh-rCN")
 @Composable fun EntryLayoutLightLargeText() {
     val withLongTags = layoutEntries.dropLast(1) + layoutEntries.last()
         .copy(tags = linkedSetOf("日常", "阅读", "校园", "周末读完的东西和随手记下的想法"))
-    Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors) }
+    Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
