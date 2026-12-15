@@ -3,6 +3,7 @@
 package com.myjournal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,16 +37,35 @@ private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to Jou
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 742, locale = "zh-rCN")
-@Composable fun HomeLightPhone() { Frame(false) { JournalHome(examples, tags, null, tagColors = tagColors) } }
+@Composable fun HomeLightPhone() { Frame(false) { PrimaryPreview() } }
 
 @PreviewTest @Preview(widthDp = 700, heightDp = 830, locale = "zh-rCN")
-@Composable fun HomeDarkWide() { Frame(true) { JournalHome(examples, tags, "学习", tagColors = tagColors) } }
+@Composable fun HomeDarkWide() { Frame(true) { PrimaryPreview(filter = "学习") } }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun EditorLightPhone() { Frame(false) { JournalEditor(examples[0], tags, tagColors = tagColors) } }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
-@Composable fun ReviewDarkPhone() { Frame(true) { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date, tagColors = tagColors) } }
+@Composable fun ReviewDarkPhone() { Frame(true) { PrimaryPreview(initialPage = 1) } }
+
+@Composable private fun PrimaryPreview(initialPage: Int = 0, filter: String? = null) {
+    JournalPrimaryShell(
+        pager = rememberPagerState(initialPage = initialPage) { 2 },
+        home = { JournalHome(examples, tags, filter, it, tagColors = tagColors, today = examples[0].date) },
+        review = { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date, it, tagColors = tagColors) },
+    )
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun SearchResultsLightPhone() {
+    Frame(false) { SearchScreen(examples, {}, {}, autoOpenKeyboard = false, initialQuery = "路灯") }
+}
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 690, locale = "zh-rCN")
+@Composable fun SearchNoResultsDarkNarrow() {
+    Frame(true) { SearchScreen(examples, {}, {}, autoOpenKeyboard = false, initialQuery = "月食") }
+}
+
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun SettingsLightPhone() {
@@ -78,7 +98,7 @@ private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to Jou
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun TagsDarkPhone() {
     val filtered = examples.take(3).map { it.copy(tags = setOf("学习") + (it.tags - "日常")) }
-    Frame(true) { JournalHome(filtered, tags, "学习", tagColors = tagColors) }
+    Frame(true) { JournalHome(filtered, tags, "学习", tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 600, fontScale = 1.4f, locale = "zh-rCN")
@@ -106,14 +126,14 @@ private val layoutEntries = listOf(
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 690, locale = "zh-rCN")
 @Composable fun EntryLayoutDarkPhone() {
-    Frame(true) { JournalHome(layoutEntries, tags, null, tagColors = tagColors) }
+    Frame(true) { JournalHome(layoutEntries, tags, null, tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 790, fontScale = 1.4f, locale = "zh-rCN")
 @Composable fun EntryLayoutLightLargeText() {
     val withLongTags = layoutEntries.dropLast(1) + layoutEntries.last()
         .copy(tags = linkedSetOf("日常", "阅读", "校园", "周末读完的东西和随手记下的想法"))
-    Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors) }
+    Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")

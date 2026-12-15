@@ -66,8 +66,8 @@ private fun homeTagTone(colors: ColorScheme) = TagTone(colors.secondaryContainer
 
 @Composable
 fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?, modifier: Modifier = Modifier,
-                onFilter: (String?) -> Unit = {}, onReview: () -> Unit = {}, onWrite: () -> Unit = {},
-                onEntry: (JournalEntry) -> Unit = {}, onSettings: () -> Unit = {},
+                onFilter: (String?) -> Unit = {},
+                onEntry: (JournalEntry) -> Unit = {},
                 sharedTitle: @Composable (JournalEntry) -> Modifier = { Modifier },
                 listState: LazyListState = rememberLazyListState(), tagColors: Map<String, JournalTagColor> = emptyMap(),
                 today: LocalDate = LocalDate.now()) {
@@ -88,17 +88,8 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
             LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 86.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             ) {
-                item {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("日记", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                        FilledTonalButton(onClick = onReview) { Text("回顾") }
-                        IconButton(onClick = onSettings) {
-                            Icon(painterResource(R.drawable.ic_settings), contentDescription = "设置")
-                        }
-                    }
-                }
                 item {
                     val options = listOf<String?>(null) + tags.sorted()
                     LazyRow(
@@ -202,13 +193,7 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                     }
                 }
             }
-            FloatingActionButton(
-                onClick = onWrite, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-            ) {
-                Icon(painterResource(R.drawable.ic_add), "写一篇")
-            }
+
         }
     }
 }
@@ -543,15 +528,15 @@ internal fun TagEditorForm(initialName: String, all: Set<String>, initialColor: 
 
 @Composable
 fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: LocalDate, modifier: Modifier = Modifier,
-                  onBack: () -> Unit = {}, onMonth: (YearMonth) -> Unit = {}, onSelect: (LocalDate) -> Unit = {},
-                  onEntry: (JournalEntry) -> Unit = {}, tagColors: Map<String, JournalTagColor> = emptyMap()) {
+                  onMonth: (YearMonth) -> Unit = {}, onSelect: (LocalDate) -> Unit = {},
+                  onEntry: (JournalEntry) -> Unit = {}, tagColors: Map<String, JournalTagColor> = emptyMap(),
+                  listState: LazyListState = rememberLazyListState()) {
     val motion = MaterialTheme.motionScheme
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val (monthIn, monthOut) = with(LocalDensity.current) { 14.dp.roundToPx() to 10.dp.roundToPx() }
     val marked = remember(entries) { entries.map { it.date }.toSet() }
     Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 584.dp).fillMaxWidth()) {
-        Header("回顾", onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${month.year} 年 ${month.monthValue} 月", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
