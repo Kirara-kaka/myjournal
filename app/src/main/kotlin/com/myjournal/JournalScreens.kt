@@ -5,8 +5,8 @@
 )
 package com.myjournal
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
@@ -25,29 +25,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import java.time.LocalDate
-import java.time.YearMonth
 
-internal fun homeEntryContainer(colors: ColorScheme): Color =
-    lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.25f)
+internal fun homeEntryContainer(colors: ColorScheme): Color = colors.surfaceContainerHigh
 
 internal fun homeEntryInk(fill: Color, preferred: Color, fallback: Color): Color {
     val background = fill.luminance()
@@ -69,15 +65,14 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                 onFilter: (String?) -> Unit = {},
                 onEntry: (JournalEntry) -> Unit = {},
                 sharedTitle: @Composable (JournalEntry) -> Modifier = { Modifier },
-                listState: LazyListState = rememberLazyListState(), tagColors: Map<String, JournalTagColor> = emptyMap(),
+                listState: LazyListState = rememberLazyListState(),
                 today: LocalDate = LocalDate.now()) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
     val cardFill = homeEntryContainer(colors)
     val filterSelectedTone = homeTagTone(colors)
-    val titleInk = homeEntryInk(cardFill, colors.onSurface, colors.onSurface)
-    val supportingInk = homeEntryInk(cardFill, colors.onSurfaceVariant, titleInk)
     val months = remember(entries, filter) { homeDates(entries, filter) }
+    val allDays = remember(entries) { entries.groupBy(JournalEntry::date) }
     val scale = LocalDensity.current.fontScale
     val badge = (56f + (scale - 1f).coerceIn(0f, 1f) * 18f).dp
     val railWidth = badge + 8.dp
@@ -142,53 +137,24 @@ fun JournalHome(entries: List<JournalEntry>, tags: Set<String>, filter: String?,
                         }
                     }
                     dates.forEach { (date, group) ->
-                        items(group.size, key = { group[it].id }) { i ->
-                            val first = i == 0
-                            val last = i == group.lastIndex
-                            Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())) {
-                                Row(Modifier.fillMaxWidth()
-                                    .padding(bottom = if (last) 12.dp else ListItemDefaults.SegmentedGap),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Spacer(Modifier.width(railWidth))
-                                    Box(Modifier.weight(1f)) {
-                                        EntryRow(group[i], i, group.size, tagColors, sharedTitle(group[i]),
-                                            containerColor = cardFill, contentColor = titleInk, supportingColor = supportingInk,
-                                            showDate = false,
-                                            modifier = if (first) Modifier.heightIn(min = firstRowMinHeight) else Modifier) {
-                                            onEntry(group[i])
-                                        }
-                                    }
-                                }
-                                Box(Modifier.matchParentSize()) {
-                                    Column(Modifier.width(railWidth).fillMaxHeight(),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        if (first) {
-                                            val weekday = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[date.dayOfWeek.value - 1]
-                                            val isToday = date == today
-                                            Column(Modifier.padding(top = 3.dp).clearAndSetSemantics {
-                                                heading()
-                                                contentDescription = "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日，$weekday"
-                                            }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Surface(Modifier.size(badge), shape = MaterialShapes.Cookie4Sided.toShape(),
-                                                    color = if (isToday) colors.primary else colors.secondaryContainer,
-                                                    contentColor = if (isToday) colors.onPrimary else colors.onSecondaryContainer) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.headlineSmallEmphasized.copy(fontSize = dateFont),
-                                                            maxLines = 1, softWrap = false)
-                                                    }
-                                                }
-                                                Text(weekday, Modifier.padding(top = 3.dp), color = colors.onSurfaceVariant,
-                                                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                            }
-                                            if (!last) Spacer(Modifier.height(5.dp))
-                                        }
-                                        if (!first || !last) {
-                                            Box(Modifier.weight(1f).width(1.dp).background(colors.outlineVariant))
-                                            if (last) Spacer(Modifier.height(12.dp))
-                                        }
-                                    }
-                                }
-                            }
+                        // The badge and rail belong to the date, never to its current first card.
+                        item(key = date.toEpochDay(), contentType = "journal-day") {
+                            JournalHomeDay(
+                                date = date,
+                                isToday = date == today,
+                                entries = allDays.getValue(date),
+                                visible = group,
+                                badgeSize = badge,
+                                railWidth = railWidth,
+                                dateFont = dateFont,
+                                firstMinHeight = firstRowMinHeight,
+                                fill = cardFill,
+                                sharedTitle = sharedTitle,
+                                onEntry = onEntry,
+                                modifier = Modifier.animateItem(
+                                    motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec(),
+                                ),
+                            )
                         }
                     }
                 }
@@ -238,96 +204,68 @@ private fun TagBadge(label: String, tagColor: JournalTagColor?, modifier: Modifi
 }
 
 @Composable
-private fun EntryRow(e: JournalEntry, index: Int, count: Int, tagColors: Map<String, JournalTagColor>,
-                     titleModifier: Modifier = Modifier,
-                     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                     contentColor: Color = Color.Unspecified,
-                     supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-                     showDate: Boolean = true, modifier: Modifier = Modifier, click: () -> Unit) {
-    val excerpt = remember(e.title, e.body) {
-        if (e.title.isBlank()) e.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else e.body
+internal fun JournalInlineEntry(
+    entry: JournalEntry, modifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier, fill: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+) {
+    val c = MaterialTheme.colorScheme
+    val titleInk = homeEntryInk(fill, c.onSurface, c.onSurface)
+    val excerpt = remember(entry.title, entry.body) {
+        if (entry.title.isBlank()) entry.body.lineSequence().filter { it.isNotBlank() }.drop(1).joinToString(" ") else entry.body
     }
-    val hasExcerpt = excerpt.isNotBlank()
-    val hasTags = e.tags.isNotEmpty()
-    val tagsInline = showDate && hasExcerpt && hasTags && LocalDensity.current.fontScale <= 1.25f &&
-        e.tags.size <= 2 && e.tags.all { it.length <= 8 }
-    SegmentedListItem(
-        onClick = click,
-        shapes = ListItemDefaults.segmentedShapes(index, count),
-        modifier = modifier.fillMaxWidth(),
-        colors = ListItemDefaults.segmentedColors(containerColor = containerColor, contentColor = contentColor),
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Text(e.displayTitle, modifier = titleModifier,
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = if (showDate) FontWeight.SemiBold else FontWeight.Medium),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (showDate) Text("${e.date.dayOfMonth} 日", Modifier.padding(top = 2.dp),
-                    style = MaterialTheme.typography.labelMedium, color = supportingColor,
-                    maxLines = 1, softWrap = false)
+    var showAll by remember(entry.id) { mutableStateOf(false) }
+    val tags = entry.tags.toList()
+    val tone = homeTagTone(c)
+    val tagFill = tone.fill
+    val tagInk = homeEntryInk(tagFill, tone.ink, c.onSurface)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+            val total = constraints.maxWidth
+            val budget = (total * .40f).roundToInt().coerceAtLeast(1)
+            val gap = 4.dp.roundToPx()
+            val divider = 8.dp.roundToPx()
+            val widths = Constraints(maxWidth = total)
+            val tagPlaces = tags.mapIndexed { index, tag ->
+                subcompose("chip-$index") { InlineTagBadge(tag, tagFill, tagInk) }.single().measure(widths)
             }
-            if (tagsInline) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Bottom) {
-                    EntryExcerpt(excerpt, supportingColor, Modifier.weight(1f))
-                    EntryTags(e.tags, tagColors, Modifier.widthIn(max = 144.dp))
+            val (count, more) = if (total > 0) {
+                fitEntryTags(budget, gap, tagPlaces.map { it.width }, false) { hidden ->
+                    val badge = subcompose("more-$hidden") {
+                        InlineTagBadge("+$hidden", tagFill, tagInk,
+                            Modifier.clickable(role = Role.Button) { showAll = true }.semantics { contentDescription = "查看全部标签，另有 $hidden 个" })
+                    }.single().measure(Constraints(maxWidth = budget))
+                    badge.width to badge
                 }
-            } else {
-                if (hasExcerpt) EntryExcerpt(excerpt, supportingColor, maxLines = if (showDate) 2 else 1)
-                if (hasTags) {
-                    if (showDate) EntryTags(e.tags, tagColors, Modifier.fillMaxWidth())
-                    else HomeCardTags(e.tags)
+            } else (0 to null)
+            val rowTags = tagPlaces.take(count) + listOfNotNull(more)
+            val tagsWidth = rowTags.sumOf { it.width } + gap * (rowTags.size - 1).coerceAtLeast(0)
+            val title = subcompose("title") {
+                Text(
+                    entry.displayTitle, modifier = titleModifier, color = titleInk,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium),
+                    overflow = TextOverflow.Ellipsis, maxLines = 1,
+                )
+            }.single().measure(Constraints(maxWidth = (total - tagsWidth - if (rowTags.isNotEmpty()) divider else 0).coerceAtLeast(0)))
+            val h = maxOf(title.height, rowTags.maxOfOrNull { it.height } ?: 0)
+            layout(total, h) {
+                title.placeRelative(0, (h - title.height) / 2)
+                var x = total - tagsWidth
+                rowTags.forEach {
+                    it.placeRelative(x, (h - it.height) / 2)
+                    x += it.width + gap
                 }
             }
         }
+        if (excerpt.isNotBlank()) Text(excerpt, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium, color = homeEntryInk(fill, c.onSurfaceVariant, titleInk))
     }
+    if (showAll) EntryReadTags(entry.tags, emptyMap()) { showAll = false }
 }
 
 @Composable
-private fun EntryExcerpt(excerpt: String, color: Color, modifier: Modifier = Modifier, maxLines: Int = 2) {
-    Text(excerpt, modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.bodyMedium, color = color)
-}
-
-@Composable
-private fun HomeCardTags(tags: Set<String>) {
-    val tone = homeTagTone(MaterialTheme.colorScheme)
-    SubcomposeLayout(Modifier.fillMaxWidth()) { limits ->
-        val gap = 6.dp.roundToPx()
-        val slots = limits.copy(minWidth = 0, minHeight = 0)
-        val pills = tags.mapIndexed { index, tag ->
-            subcompose(index) { TagBadge(tag, null, overrideTone = tone) }.single().measure(slots)
-        }
-        // fitEntryTags budgets a gap before each item; there is no leading neighbor here.
-        val (visible, more) = fitEntryTags(limits.maxWidth + gap, gap, pills.map { it.width }, false) { hidden ->
-            val badge = subcompose("more-$hidden") {
-                TagBadge("+$hidden", null, Modifier.clearAndSetSemantics {
-                    contentDescription = "另有 $hidden 个标签"
-                }, overrideTone = tone)
-            }.single().measure(slots)
-            badge.width to badge
-        }
-        val shown = pills.take(visible) + listOfNotNull(more)
-        val width = shown.sumOf { it.width } + (shown.size - 1).coerceAtLeast(0) * gap
-        val height = shown.maxOfOrNull { it.height } ?: 0
-        layout(limits.maxWidth, height) {
-            var x = (limits.maxWidth - width).coerceAtLeast(0)
-            for (pill in shown) {
-                pill.placeRelative(x, (height - pill.height) / 2)
-                x += pill.width + gap
-            }
-        }
-    }
-}
-
-@Composable
-private fun EntryTags(tags: Set<String>, tagColors: Map<String, JournalTagColor>, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        tags.forEach { TagBadge(it, tagColors[it]) }
-    }
+private fun InlineTagBadge(text: String, fill: Color, ink: Color, modifier: Modifier = Modifier) {
+    Text(text, modifier.background(fill, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 3.dp),
+        color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
 }
 
 @Composable
@@ -525,95 +463,3 @@ internal fun TagEditorForm(initialName: String, all: Set<String>, initialColor: 
         }
     }
 }
-
-@Composable
-fun JournalReview(entries: List<JournalEntry>, month: YearMonth, selected: LocalDate, modifier: Modifier = Modifier,
-                  onMonth: (YearMonth) -> Unit = {}, onSelect: (LocalDate) -> Unit = {},
-                  onEntry: (JournalEntry) -> Unit = {}, tagColors: Map<String, JournalTagColor> = emptyMap(),
-                  listState: LazyListState = rememberLazyListState()) {
-    val motion = MaterialTheme.motionScheme
-    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    val (monthIn, monthOut) = with(LocalDensity.current) { 14.dp.roundToPx() to 10.dp.roundToPx() }
-    val marked = remember(entries) { entries.map { it.date }.toSet() }
-    Column(modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 584.dp).fillMaxWidth()) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${month.year} 年 ${month.monthValue} 月", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    IconButton(onClick = { onMonth(month.minusMonths(1)) }, modifier = Modifier.semantics { contentDescription = "上个月" }) { Text("‹") }
-                    IconButton(onClick = { onMonth(month.plusMonths(1)) }, modifier = Modifier.semantics { contentDescription = "下个月" }) { Text("›") }
-                }
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(8.dp)) {
-                        Row(Modifier.fillMaxWidth()) {
-                            "一二三四五六日".forEach { d -> Box(Modifier.weight(1f).height(24.dp), contentAlignment = Alignment.Center) {
-                                Text(d.toString(), style = MaterialTheme.typography.labelSmall)
-                            } }
-                        }
-                        AnimatedContent(
-                            targetState = month,
-                            label = "calendar month",
-                            transitionSpec = {
-                                val sign = (if (targetState > initialState) 1 else -1) * direction
-                                ((slideInHorizontally(motion.defaultSpatialSpec()) { sign * monthIn } +
-                                    fadeIn(motion.defaultEffectsSpec())) togetherWith
-                                    (slideOutHorizontally(motion.fastSpatialSpec()) { -sign * monthOut } +
-                                        fadeOut(motion.fastEffectsSpec()))).using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
-                            },
-                        ) { gridMonth ->
-                            Column(Modifier.fillMaxWidth()) {
-                                val offset = gridMonth.atDay(1).dayOfWeek.value - 1
-                                val weeks = (offset + gridMonth.lengthOfMonth() + 6) / 7
-                                repeat(weeks) { week ->
-                                    Row(Modifier.fillMaxWidth()) {
-                                        repeat(7) { weekday ->
-                                            val day = 7 * week + weekday - offset + 1
-                                            Box(Modifier.weight(1f).heightIn(min = 42.dp), contentAlignment = Alignment.Center) {
-                                                if (day in 1..gridMonth.lengthOfMonth()) {
-                                                    val date = gridMonth.atDay(day)
-                                                    val active = selected == date
-                                                    val colors = MaterialTheme.colorScheme
-                                                    val fill by animateColorAsState(
-                                                        if (active) colors.primary else colors.primary.copy(alpha = 0f),
-                                                        motion.fastEffectsSpec(), label = "date fill")
-                                                    val ink by animateColorAsState(
-                                                        if (active) colors.onPrimary else colors.onSurface,
-                                                        motion.fastEffectsSpec(), label = "date ink")
-                                                    IconButton(
-                                                        onClick = { if (gridMonth == month) onSelect(date) },
-                                                        modifier = Modifier.sizeIn(minWidth = 42.dp, minHeight = 42.dp)
-                                                            .background(fill, CircleShape).semantics {
-                                                                this.selected = active
-                                                                contentDescription = date.chineseDate() + if (date in marked) "，有日记" else ""
-                                                            },
-                                                    ) {
-                                                        Box(contentAlignment = Alignment.Center) {
-                                                            Text(day.toString(), color = ink)
-                                                            if (date in marked) Box(Modifier.align(Alignment.BottomCenter).offset(y = 4.dp)
-                                                                .size(3.dp).background(ink, CircleShape))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Text(selected.chineseDate(), Modifier.padding(top = 14.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall)
-            }
-            val selectedEntries = entries.filter { it.date == selected }
-            if (selectedEntries.isEmpty()) item { Text("这一天没有日记。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(selectedEntries.size, key = { selectedEntries[it].id }) { i ->
-                Box(Modifier.animateItem(motion.fastEffectsSpec(), motion.defaultSpatialSpec(), motion.fastEffectsSpec())
-                    .padding(bottom = ListItemDefaults.SegmentedGap)) {
-                    EntryRow(selectedEntries[i], i, selectedEntries.size, tagColors) { onEntry(selectedEntries[i]) }
-                }
-            }
-        }
-    }
-}
-
-private fun LocalDate.chineseDate() = "${monthValue} 月 ${dayOfMonth} 日"

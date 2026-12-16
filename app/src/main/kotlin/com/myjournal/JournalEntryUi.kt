@@ -11,20 +11,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
+import java.time.ZoneOffset
 
 @Composable
 internal fun EntryHeader(back: () -> Unit, action: @Composable RowScope.() -> Unit) {
@@ -150,87 +151,109 @@ internal fun EntryReadTags(tags: Set<String>, colors: Map<String, JournalTagColo
     }
 }
 
+// DatePicker encodes a calendar day at UTC midnight, independent of the editor's local timezone.
+internal fun LocalDate.toEntryPickerMillis(): Long =
+    atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+internal fun entryPickerSelection(utcMillis: Long?, today: LocalDate): LocalDate? =
+    utcMillis?.let { Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate() }
+        ?.takeIf { it <= today }
+
 @Composable
 internal fun EntryDateSheet(date: LocalDate, onDismiss: () -> Unit, onConfirm: (LocalDate) -> Unit) {
     val today = LocalDate.now()
-    var selection by rememberSaveable(date) { mutableStateOf(date.toEpochDay()) }
-    val selectedDay = LocalDate.ofEpochDay(selection)
-    var shownMonth by rememberSaveable(date) { mutableStateOf(YearMonth.from(date).toString()) }
-    val month = YearMonth.parse(shownMonth)
-    ModalBottomSheet(onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        EntryDatePanel(month, selectedDay, today,
-            onMonth = { shownMonth = it.toString() }, onSelect = { selection = it.toEpochDay() },
-            onDismiss = onDismiss, onConfirm = { onConfirm(selectedDay) })
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!closing) onDismiss() },
+        sheetState = sheetState,
+        sheetGesturesEnabled = !closing,
+    ) {
+        // Native modalWindowInsets accounts for the IME opened inside this sheet.
+        val keyboard = LocalSoftwareKeyboardController.current
+        fun close(selection: LocalDate? = null) {
+            if (closing) return
+            closing = true
+            keyboard?.hide()
+            scope.launch {
+                try {
+                    sheetState.hide()
+                    if (selection == null) onDismiss() else onConfirm(selection)
+                } finally {
+                    closing = false
+                }
+            }
+        }
+
+        EntryDatePanel(
+            date = date,
+            today = today,
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            onDismiss = { close() },
+            onConfirm = { close(it) },
+        )
     }
 }
 
 @Composable
-internal fun EntryDatePanel(month: YearMonth, selectedDay: LocalDate, today: LocalDate,
-    onMonth: (YearMonth) -> Unit = {}, onSelect: (LocalDate) -> Unit = {},
-    onDismiss: () -> Unit = {}, onConfirm: () -> Unit = {}) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
-        .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
-        Text("选择日期", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("${month.year} 年 ${month.monthValue} 月", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            IconButton(onClick = { onMonth(month.minusMonths(1)) }, enabled = month.year > 1900 || month.monthValue > 1) {
-                Icon(painterResource(R.drawable.ic_back), "上个月", Modifier.size(20.dp))
-            }
-            IconButton(onClick = { onMonth(month.plusMonths(1)) }, enabled = month < YearMonth.from(today)) {
-                Icon(painterResource(R.drawable.ic_forward), "下个月", Modifier.size(20.dp))
+internal fun EntryDatePanel(
+    date: LocalDate,
+    today: LocalDate,
+    modifier: Modifier = Modifier,
+    initialMode: DisplayMode = DisplayMode.Picker,
+    onDismiss: () -> Unit = {},
+    onConfirm: (LocalDate) -> Unit = {},
+) {
+    val cutoffMillis = remember(today) { today.toEntryPickerMillis() }
+    val selectable = remember(today, cutoffMillis) {
+        object : SelectableDates {
+            override fun isSelectableYear(year: Int) = year <= today.year
+            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= cutoffMillis
+        }
+    }
+    // Preserve the display of old imported entries; a legacy future date is not a valid
+    // new selection. Simply opening and dismissing the picker never changes the draft.
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = date.takeIf { it <= today }?.toEntryPickerMillis(),
+        initialDisplayedMonthMillis = minOf(date, today).withDayOfMonth(1).toEntryPickerMillis(),
+        initialDisplayMode = initialMode,
+        yearRange = minOf(1900, date.year, today.year)..today.year,
+        selectableDates = selectable,
+    )
+    val selectedDay = entryPickerSelection(state.selectedDateMillis, today)
+
+    Column(modifier.fillMaxWidth()) {
+        // The native calendar reserves seven 48dp cells plus 24dp side padding.
+        // Keep all dates visible on compact windows without scaling type or changing the picker.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val dayCell = ((maxWidth - 26.dp) / 7).coerceIn(40.dp, 48.dp)
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides dayCell) {
+                DatePicker(
+                    state = state,
+                    modifier = Modifier.fillMaxWidth(),
+                    title = null,
+                    headline = {
+                        Text(
+                            "选择日期",
+                            modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    },
+                    showModeToggle = true,
+                    colors = DatePickerDefaults.colors(containerColor = BottomSheetDefaults.ContainerColor),
+                )
             }
         }
-        Row(Modifier.fillMaxWidth()) {
-            "一二三四五六日".forEach { day ->
-                Box(Modifier.weight(1f).height(26.dp), contentAlignment = Alignment.Center) {
-                    Text(day.toString(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                }
-            }
-        }
-        val offset = month.atDay(1).dayOfWeek.value - 1
-        val weeks = (offset + month.lengthOfMonth() + 6) / 7
-        repeat(weeks) { week ->
-            Row(Modifier.fillMaxWidth()) {
-                repeat(7) { weekday ->
-                    val number = 7 * week + weekday - offset + 1
-                    Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
-                        if (number in 1..month.lengthOfMonth()) {
-                            val day = month.atDay(number)
-                            val active = day == selectedDay
-                            val enabled = day <= today
-                            IconButton(onClick = { onSelect(day) }, enabled = enabled,
-                                modifier = Modifier.fillMaxSize().semantics {
-                                    selected = active
-                                    contentDescription = "${day.year} 年 ${day.monthValue} 月 ${day.dayOfMonth} 日" +
-                                        if (day == today) "，今天" else ""
-                                }) {
-                                Surface(
-                                    color = if (active) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
-                                    contentColor = when {
-                                        active -> colors.onPrimary
-                                        !enabled -> colors.onSurface.copy(alpha = .38f)
-                                        else -> colors.onSurface
-                                    },
-                                    border = if (day == today && !active) androidx.compose.foundation.BorderStroke(1.dp, colors.primary) else null,
-                                    shape = CircleShape,
-                                ) {
-                                    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                                        Text(number.toString(), style = MaterialTheme.typography.labelLarge)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        HorizontalDivider(Modifier.padding(top = 8.dp), color = colors.outlineVariant)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
             TextButton(onClick = onDismiss) { Text("取消") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onConfirm, enabled = selectedDay <= today) { Text("确定") }
+            Button(onClick = { selectedDay?.let(onConfirm) }, enabled = selectedDay != null) {
+                Text("确定")
+            }
         }
     }
 }

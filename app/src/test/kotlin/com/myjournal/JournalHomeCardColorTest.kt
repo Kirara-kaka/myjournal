@@ -1,14 +1,13 @@
 package com.myjournal
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.*
 import org.junit.Test
 
 class JournalHomeCardColorTest {
-    @Test fun tintedCardsKeepTextReadableAcrossAllPackagedPalettes() {
+    @Test fun nativeCardsKeepTextReadableAcrossAllPackagedPalettes() {
         var checked = 0
         for (dark in listOf(false, true)) for (preset in journalPresets) {
             val styles = if (preset.id == "mono") listOf(JournalColorStyle.TONAL_SPOT) else JournalColorStyle.entries
@@ -34,10 +33,10 @@ class JournalHomeCardColorTest {
         assertEquals(Color.Black, homeEntryInk(fill, Color(0xff999999), Color.Black))
     }
 
-    @Test fun wisteriaVibrantUsesTheSameQuarterTintInBothModes() {
+    @Test fun wisteriaVibrantUsesNativeHighContainerInBothModes() {
         for (dark in listOf(false, true)) {
             val colors = presetFor("wisteria").colors(dark, JournalColorStyle.VIBRANT)
-            val expected = lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.25f)
+            val expected = colors.surfaceContainerHigh
             assertEquals(expected, homeEntryContainer(colors))
         }
     }
@@ -48,7 +47,8 @@ class JournalHomeCardColorTest {
             assertEquals((mono shr 16) and 255, (mono shr 8) and 255)
             assertEquals((mono shr 8) and 255, mono and 255)
             val apricot = presetFor("apricot").colors(dark)
-            assertNotEquals(apricot.surfaceContainerHigh.toArgb(), homeEntryContainer(apricot).toArgb())
+            assertEquals(apricot.surfaceContainerHigh.toArgb(), homeEntryContainer(apricot).toArgb())
+            assertNotEquals(mono, homeEntryContainer(apricot).toArgb())
         }
     }
 }
