@@ -167,14 +167,20 @@ private fun JournalRoot(store: JournalStore, setSystemBarContrast: (Boolean) -> 
                                     JournalHome(presentedEntries, snapshot.tags, filter, body,
                                         onFilter = { filter = it },
                                         onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id) },
-                                        sharedTitle = sharedTitle, listState = homeList, tagColors = snapshot.tagColors)
+                                        sharedTitle = sharedTitle, listState = homeList)
                                 },
                                 review = { body ->
                                     JournalReview(presentedEntries, month, selectedDate, body,
                                         onMonth = { month = it; selectedDate = it.atDay(1) },
                                         onSelect = { selectedDate = it },
                                         onEntry = { lastRead = it; route = JournalRoute(JournalPage.READ, it.id, EntryOrigin.REVIEW) },
-                                        tagColors = snapshot.tagColors, listState = reviewList)
+                                        listState = reviewList,
+                                        active = route == screen && primaryPager.currentPage == 1,
+                                        onToday = {
+                                            val now = LocalDate.now()
+                                            month = YearMonth.from(now)
+                                            selectedDate = now
+                                        })
                                 },
                             )
                             JournalPage.SEARCH -> SearchScreen(ordered, back, { entry ->

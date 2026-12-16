@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,7 +50,11 @@ internal fun JournalPrimaryShell(
 
     Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         CenterAlignedTopAppBar(
-            title = { Text("Shiori", style = MaterialTheme.typography.headlineSmall) },
+            title = {
+                Text("Shiori", style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
+                ))
+            },
             modifier = Modifier.widthIn(max = 680.dp),
             windowInsets = WindowInsets(0, 0, 0, 0),
             navigationIcon = {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DisplayMode
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -51,8 +52,8 @@ private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to Jou
 @Composable private fun PrimaryPreview(initialPage: Int = 0, filter: String? = null) {
     JournalPrimaryShell(
         pager = rememberPagerState(initialPage = initialPage) { 2 },
-        home = { JournalHome(examples, tags, filter, it, tagColors = tagColors, today = examples[0].date) },
-        review = { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date, it, tagColors = tagColors) },
+        home = { JournalHome(examples, tags, filter, it, today = examples[0].date) },
+        review = { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date, it, today = examples[0].date.plusDays(2)) },
     )
 }
 
@@ -98,7 +99,7 @@ private val tagColors = mapOf("学习" to JournalTagColor.MAUVE, "日常" to Jou
 @PreviewTest @Preview(widthDp = 360, heightDp = 720, locale = "zh-rCN")
 @Composable fun TagsDarkPhone() {
     val filtered = examples.take(3).map { it.copy(tags = setOf("学习") + (it.tags - "日常")) }
-    Frame(true) { JournalHome(filtered, tags, "学习", tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
+    Frame(true) { JournalHome(filtered, tags, "学习", today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 600, fontScale = 1.4f, locale = "zh-rCN")
@@ -126,14 +127,14 @@ private val layoutEntries = listOf(
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 690, locale = "zh-rCN")
 @Composable fun EntryLayoutDarkPhone() {
-    Frame(true) { JournalHome(layoutEntries, tags, null, tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
+    Frame(true) { JournalHome(layoutEntries, tags, null, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 790, fontScale = 1.4f, locale = "zh-rCN")
 @Composable fun EntryLayoutLightLargeText() {
     val withLongTags = layoutEntries.dropLast(1) + layoutEntries.last()
         .copy(tags = linkedSetOf("日常", "阅读", "校园", "周末读完的东西和随手记下的想法"))
-    Frame(false) { JournalHome(withLongTags, tags, null, tagColors = tagColors, today = LocalDate.of(2026, 12, 15)) }
+    Frame(false) { JournalHome(withLongTags, tags, null, today = LocalDate.of(2026, 12, 15)) }
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
@@ -201,9 +202,9 @@ private val crowdedEntry = examples.first().copy(
     Frame(false) { JournalEditor(crowdedEntry, tags + crowdedEntry.tags, tagColors = tagColors) }
 }
 
-@PreviewTest @Preview(widthDp = 360, heightDp = 520, locale = "zh-rCN")
+@PreviewTest @Preview(widthDp = 360, heightDp = 590, locale = "zh-rCN")
 @Composable fun EntryDatePickerDarkPhone() {
-    Frame(true) { EntryDatePanel(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 12)) }
+    Frame(true) { EntryDatePanel(LocalDate.of(2024, 12, 10), LocalDate.of(2024, 12, 12)) }
 }
 
 private val railToday = LocalDate.of(2026, 12, 13)
@@ -217,20 +218,20 @@ private val railEntries = listOf(
 @PreviewTest @Preview(widthDp = 360, heightDp = 798, locale = "zh-rCN")
 @Composable fun HomeDateRailLight() {
     JournalTheme(false, JournalAppearance(presetId = "wisteria", colorStyle = JournalColorStyle.VIBRANT)) {
-        Surface(Modifier.fillMaxSize()) { JournalHome(railEntries, tags, null, tagColors = tagColors, today = railToday) }
+        Surface(Modifier.fillMaxSize()) { JournalHome(railEntries, tags, null, today = railToday) }
     }
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 798, locale = "zh-rCN")
 @Composable fun HomeDateRailDark() {
     JournalTheme(true, JournalAppearance(presetId = "wisteria", colorStyle = JournalColorStyle.VIBRANT)) {
-        Surface(Modifier.fillMaxSize()) { JournalHome(railEntries, tags, null, tagColors = tagColors, today = railToday) }
+        Surface(Modifier.fillMaxSize()) { JournalHome(railEntries, tags, null, today = railToday) }
     }
 }
 
 @PreviewTest @Preview(widthDp = 320, heightDp = 885, fontScale = 1.7f, locale = "zh-rCN")
 @Composable fun HomeDateRailLargeText() {
-    Frame(false) { JournalHome(railEntries, tags, null, tagColors = tagColors, today = railToday) }
+    Frame(false) { JournalHome(railEntries, tags, null, today = railToday) }
 }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 750, locale = "zh-rCN")
@@ -238,7 +239,7 @@ private val railEntries = listOf(
     JournalTheme(true, JournalAppearance(presetId = "wisteria", colorStyle = JournalColorStyle.VIBRANT)) {
         Surface(Modifier.fillMaxSize()) {
             JournalHome(railEntries, setOf("学习", "日常", "阅读", "随手记"), "日常",
-                tagColors = tagColors, today = railToday)
+                today = railToday)
         }
     }
 }
@@ -248,6 +249,66 @@ private val railEntries = listOf(
     val overflowTags = linkedSetOf("日常", "特别长的学习标签", "阅读", "校园", "跑步", "线代", "想法")
     Frame(false) {
         JournalHome(listOf(railEntries.first().copy(tags = overflowTags)), overflowTags, null,
-            tagColors = tagColors, today = railToday)
+            today = railToday)
     }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun ReviewLightToday() {
+    Frame(false) { PrimaryPreview(initialPage = 1) }
+}
+
+@Composable
+private fun ReviewPeriodFixture(dark: Boolean, pane: JournalReviewPane) {
+    Frame(dark) {
+        JournalPrimaryShell(
+            pager = rememberPagerState(initialPage = 1) { 2 },
+            home = {},
+            review = { JournalReview(examples, YearMonth.of(2026, 12), examples[0].date,
+                modifier = it, today = LocalDate.of(2026, 12, 16), initialPane = pane) },
+        )
+    }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun ReviewLightYearPicker() = ReviewPeriodFixture(false, JournalReviewPane.Year)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 740, locale = "zh-rCN")
+@Composable fun ReviewDarkMonthPicker() = ReviewPeriodFixture(true, JournalReviewPane.Month)
+
+@PreviewTest @Preview(widthDp = 320, heightDp = 625, locale = "zh-rCN", fontScale = 1.15f)
+@Composable fun EntryDatePickerLightNarrow() {
+    Frame(false) { EntryDatePanel(LocalDate.of(2024, 12, 10), LocalDate.of(2024, 12, 12)) }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 320, locale = "zh-rCN")
+@Composable fun EntryDateInputLight() {
+    Frame(false) { EntryDatePanel(LocalDate.of(2024, 12, 10), LocalDate.of(2024, 12, 12), initialMode = DisplayMode.Input) }
+}
+
+private val filterRailDay = LocalDate.of(2026, 12, 16)
+private val filterRailEntries = listOf(
+    JournalEntry("rail-top", filterRailDay, "散步", "", setOf("随想"), 3),
+    JournalEntry("rail-middle", filterRailDay, "喝茶", "", setOf("哈哈"), 2),
+    JournalEntry("rail-bottom", filterRailDay, "窗边", "", setOf("哈哈", "随想"), 1),
+)
+
+@Composable
+private fun FilterRailFixture(filter: String?) {
+    JournalTheme(true, JournalAppearance(presetId = "mist", colorStyle = JournalColorStyle.VIBRANT)) {
+        Surface(Modifier.fillMaxSize()) {
+            JournalHome(filterRailEntries, setOf("哈哈", "随想"), filter, today = filterRailDay)
+        }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 600, locale = "zh-rCN")
+@Composable fun HomeSameDateAllThree() = FilterRailFixture(null)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 600, locale = "zh-rCN")
+@Composable fun HomeSameDateFilteredTwo() = FilterRailFixture("哈哈")
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 600, locale = "zh-rCN")
+@Composable fun HomeSameDateFilteredOne() = Frame(false) {
+    JournalHome(filterRailEntries.take(2), setOf("哈哈", "随想"), "哈哈", today = filterRailDay)
 }
