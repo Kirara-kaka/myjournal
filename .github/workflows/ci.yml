@@ -16,7 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          path: source
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/ci -p 'test_*.py'
-      - uses: ./.github/actions/android-tools
-      - run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:validateDebugScreenshotTest :app:assembleRelease
+        working-directory: source
+      - uses: ./source/.github/actions/android-tools
+      - working-directory: source
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:validateDebugScreenshotTest :app:assembleRelease

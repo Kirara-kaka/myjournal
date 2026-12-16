@@ -72,7 +72,7 @@ jobs:
       - uses: ./control/.github/actions/android-tools
       - name: Build unsigned release
         working-directory: source
-        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+        run: bash ./gradlew --no-daemon --info --stacktrace :app:testDebugUnitTest :app:assembleRelease
       - name: Verify application ID, version and installed version floor
         id: package
         env:
